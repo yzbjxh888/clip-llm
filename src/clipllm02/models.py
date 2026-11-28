@@ -191,15 +191,11 @@ class Suggestion:
     modality: str
     features: FeatureSet
     domain_candidates: tuple[DomainCandidate, ...]
-    level: str                          # HIGH | MID | LOW | MIXED
+    level: str                          # HIGH（有分类结果）| LOW（无结果）
     warnings: tuple[str, ...] = ()
     suggested_route: str | None = None
     suggested_intent: str | None = None   # 分类器自动判定，只作默认项不替用户提交
     classification: "Classification | None" = None
-
-    @property
-    def top_domain(self) -> str | None:
-        return self.domain_candidates[0].id if self.domain_candidates else None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -547,10 +543,12 @@ class Preferences:
     def last_intent(self, text_hash: str) -> str | None:
         return self.last.get(text_hash)
 
-    def frequency(self, intent_id: str, domain: str | None) -> int:
-        return self.freq.get((intent_id, domain or ""), 0)
+    def frequency(self, intent_id: str) -> int:
+        return self.freq.get((intent_id, ""), 0)
 
-    def record(self, text_hash: str, intent_id: str, domain: str) -> None:
+    def record(self, text_hash: str, intent_id: str,
+               domain: str = "") -> None:
+        """domain 仅为旧调用方保留的兼容参数，不再参与分桶。"""
         self.last[text_hash] = intent_id
-        key = (intent_id, domain)
+        key = (intent_id, "")
         self.freq[key] = self.freq.get(key, 0) + 1

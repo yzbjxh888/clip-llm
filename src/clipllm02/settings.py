@@ -177,7 +177,6 @@ class Settings:
         self.policy: dict[str, Any] = self.data.get("policy") or {"rules": {}}
         self.providers = tuple(SearchProvider.from_dict(p)
                                for p in self.data.get("search_providers") or ())
-        self.domains: tuple[dict[str, Any], ...] = tuple(self.data.get("domains") or ())
         self.routes: dict[str, Any] = dict(self.data.get("routes") or {})
         self.thresholds: dict[str, Any] = dict(self.data.get("thresholds") or {})
 
@@ -203,14 +202,6 @@ class Settings:
     @property
     def free_input(self) -> dict[str, Any]:
         return dict(self.data.get("free_input") or {})
-
-    @property
-    def feature_switches(self) -> dict[str, Any]:
-        return dict(self.data.get("feature_switches") or {})
-
-    @property
-    def detection(self) -> dict[str, Any]:
-        return dict(self.data.get("detection") or {})
 
     @property
     def formats(self) -> dict[str, Any]:
@@ -329,6 +320,7 @@ def load_settings(override: dict[str, Any] | str | Path | None = None,
     if isinstance(override, (str, Path)):
         override = _read_json(Path(override))
     merged = migrate_policy(deep_merge(base, override))
+    migrate_drop_domains(merged)
     merged = migrate_intents(merged)
     merged = migrate_vision_routes(merged, base)
     merged = migrate_vision_prompts(merged, base)
@@ -381,6 +373,48 @@ def migrate_intents(data: dict[str, Any]) -> dict[str, Any]:
             if not (isinstance(item, dict)
                     and item.get("id") in DEPRECATED_INTENT_IDS)]
     return data
+
+
+def migrate_drop_domains(data: dict[str, Any]) -> bool:
+    """幂等丢弃领域分类器配置；用户自定义查询方式/其它字段原样保留。"""
+    changed = False
+    for key in ("domains", "detection", "feature_switches"):
+        if key in data:
+            del data[key]
+            changed = True
+    menu = data.get("menu")
+    if isinstance(menu, dict):
+        for key in ("show_other_domains", "other_per_domain"):
+            if key in menu:
+                del menu[key]
+                changed = True
+    views = data.get("other_views")
+    if isinstance(views, dict):
+        for view in views.get("items") or ():
+            if isinstance(view, dict) and "domains" in view:
+                del view["domains"]
+                changed = True
+    for item in data.get("intents") or ():
+        if isinstance(item, dict) and "domains" in item:
+            del item["domains"]
+            changed = True
+    return changed
+
+
+def is_vision_intent(item: Any, routes: dict[str, Any]) -> bool:
+    """图片方式由主路由的 vision 标记或 image.* id 认定（领域标签已移除）。
+
+    配置层传 dict，运行期 UI 传 IntentOption；两种形态共用这一处判定。
+    """
+    if isinstance(item, dict):
+        rid = str(item.get("primary_route") or "")
+        iid = str(item.get("id") or "")
+    else:
+        rid = str(getattr(item, "primary_route", "") or "")
+        iid = str(getattr(item, "id", "") or "")
+    if isinstance(routes, dict) and (routes.get(rid) or {}).get("vision"):
+        return True
+    return iid.startswith("image.")
 
 
 # 旧版「理解这张图」契约：9 个字段、3 种结构，8B 视觉模型只会填前两个，
@@ -440,7 +474,7 @@ def migrate_vision_routes(data: dict[str, Any],
                                            else old_prompt)
         # 图片查询方式的提示词是各自的输出契约，不是旧脚本那 9 套。
         # 这一步不依赖路由改名：配置存过盘之后仍要能纠正（幂等）。
-        if "image" in (item.get("domains") or ()):
+        if is_vision_intent(item, routes):
             # 图片方式的提示词只有图片模板能提供；指到文本模板上会导致
             # 「点图片方式 → 不当成视觉请求」这种静默失效，这里直接修回来
             vision_route = next(
@@ -449,8 +483,7 @@ def migrate_vision_routes(data: dict[str, Any],
             current = str(item.get("primary_route") or "")
             if vision_route and not (routes.get(current) or {}).get("vision"):
                 item["primary_route"] = vision_route
-        if item.get("primary_route") == "图片识别" \
-                or "image" in (item.get("domains") or ()):
+        if is_vision_intent(item, routes):
             item["use_legacy_template"] = False
             if not str(item.get("followup_route") or "").strip():
                 # 「提取图片中的文字」必回流；没有输出契约的图片方式（提示词
@@ -719,7 +752,7 @@ def _derived_query_method(route_id: str) -> dict[str, Any]:
     return {
         "id": route_id, "label": route_id,
         "hint": f"复用「{route_id}」模板",
-        "domains": ["*"], "modalities": ["text", "image", "mixed"],
+        "modalities": ["text", "image", "mixed"],
         "applicable": None, "primary_route": route_id,
         "prompt_override": "", "includes": [],
         "default_format": "static", "supported_formats": ["static"],
@@ -1031,17 +1064,11 @@ def _validate_model_config(settings: Settings) -> list[ValidationError]:
 def _validate_intents(settings: Settings) -> list[ValidationError]:
     errors: list[ValidationError] = []
     seen: set[str] = set()
-    known_domains = {str(d["id"]) for d in settings.domains}
     max_tokens = int(settings.get("max_tokens", 8192))
     for intent in settings.intents:
         if intent.id in seen:
             errors.append(ValidationError(intent.id, "意图 ID 重复", "intents"))
         seen.add(intent.id)
-        for dom in intent.domains:
-            if dom != "*" and dom not in known_domains:
-                errors.append(ValidationError(
-                    intent.id, f"意图引用了未定义的领域 {dom!r}（会导致该意图永远进不了推荐区）",
-                    "intents"))
         if intent.token_budget > max_tokens:
             errors.append(ValidationError(intent.id,
                                           "token_budget 超过模型 max_tokens", "intents"))
@@ -1105,12 +1132,6 @@ def validate(settings: Settings, *, defaults: Settings | None = None) -> list[Va
     if menu.get("show_disabled_items") not in {"grayed", "hidden", "hidden_in_fold"}:
         errors.append(ValidationError("menu.show_disabled_items", "未知显示方式", "general"))
 
-    det = settings.detection
-    for key in ("high", "mid", "gap", "mixed_min_score"):
-        value = float(det.get(key, 0))
-        if not 0 <= value <= 1:
-            errors.append(ValidationError(f"detection.{key}", "阈值必须在 0–1 之间", "general"))
-
     if settings.get("image_text_conflict") not in {"image_only", "text_only", "mixed", "ask"}:
         errors.append(ValidationError("image_text_conflict", "未知冲突策略", "image"))
     # 图片默认查询方式必须存在且确实挂在图片模板下，否则识别会静默回退
@@ -1121,7 +1142,9 @@ def validate(settings: Settings, *, defaults: Settings | None = None) -> list[Va
         errors.append(ValidationError(
             "desktop_vision_intent", f"图片默认查询方式 {vision_intent!r} 不存在",
             "prompts"))
-    elif "image" not in picked.domains:
+    elif not is_vision_intent({"id": picked.id,
+                               "primary_route": picked.primary_route},
+                              settings.routes):
         errors.append(ValidationError(
             "desktop_vision_intent", f"{vision_intent!r} 不是图片查询方式",
             "prompts"))
@@ -1130,7 +1153,7 @@ def validate(settings: Settings, *, defaults: Settings | None = None) -> list[Va
     intents = [i for i in (settings.data.get("intents") or ())
                if isinstance(i, dict)]
     for item in intents:
-        if "image" not in (item.get("domains") or ()):
+        if not is_vision_intent(item, settings.routes):
             continue
         rid = str(item.get("primary_route") or "")
         if not (settings.routes.get(rid) or {}).get("vision"):
@@ -1141,7 +1164,7 @@ def validate(settings: Settings, *, defaults: Settings | None = None) -> list[Va
 
     # 图片方式与它的模板都没有提示词：请求会落到全局兜底，属于静默降级
     for item in intents:
-        if "image" not in (item.get("domains") or ()):
+        if not is_vision_intent(item, settings.routes):
             continue
         if str(item.get("prompt_override") or "").strip():
             continue
@@ -1172,7 +1195,7 @@ def validate(settings: Settings, *, defaults: Settings | None = None) -> list[Va
             errors.append(ValidationError(
                 field, f"二次查询模板 {followup!r} 已禁用", "prompts"))
         elif not any(i.get("enabled", True)
-                     and "image" not in (i.get("domains") or ())
+                     and not is_vision_intent(i, settings.routes)
                      and i.get("primary_route") == followup for i in intents):
             errors.append(ValidationError(
                 field, f"模板 {followup!r} 下没有可用的查询方式", "prompts"))
@@ -1193,7 +1216,7 @@ def validate(settings: Settings, *, defaults: Settings | None = None) -> list[Va
             if not p.executable or not shutil.which(p.executable):
                 errors.append(ValidationError(f"search_providers.{p.id}",
                                               f"找不到浏览器 {p.executable!r}", "search"))
-        if not set(p.contexts).issubset(set("*") | {d["id"] for d in settings.domains}
+        if not set(p.contexts).issubset(set("*")
                                         | set(settings.routes) | {"text", "image", "mixed"}):
             errors.append(ValidationError(f"search_providers.{p.id}",
                                           "contexts 含未知上下文", "search"))
@@ -1222,12 +1245,9 @@ def structure_signature(settings: Settings) -> str:
         "menu": {k: v for k, v in settings.menu.items()
                  if k != "recommended_limit"},
         "free_input": settings.free_input,
-        "feature_switches": settings.feature_switches,
-        "detection": settings.detection,
         "policy": settings.policy,
         "formats": settings.formats,
         "thresholds": settings.thresholds,
-        "domains": list(settings.domains),
         "routes": {k: {"enabled": v.get("enabled", True),
                        "query_type": v.get("query_type"),
                        "prompt": v.get("prompt")}

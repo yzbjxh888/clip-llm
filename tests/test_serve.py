@@ -1,6 +1,7 @@
 import io
 import json
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
 from clipllm02 import (
@@ -58,14 +59,26 @@ class TestServeLoop(unittest.TestCase):
         self.assertEqual(stats.duplicates, 1)
 
     def test_low_level_still_shows_automatic_menu(self):
-        """初判自动完成，LOW 档也直接给菜单，不强制用户先选领域。"""
+        """v21: 无分类结果（LOW）也自动出菜单，不要求用户先选类别。
+
+        非空文本在本地初判下总能落到某个类别（HIGH）；这里把 serve 看到的
+        初判结果替换为「无分类结果」，继续锁定「LOW 不阻塞、直接给菜单」
+        这条行为，而不是把它删掉。
+        """
         settings = load_settings(
             {"policy": {"rules": {"no_letters": {"enabled": False}}}})
-        _, out = run(["12345", "q"], settings=settings)
+
+        def low_suggestion(env, policy, current_settings):
+            real = suggest(env, policy, current_settings)
+            return replace(real, level="LOW", classification=None,
+                           suggested_route=None)
+
+        with patch("clipllm02.serve.suggest", side_effect=low_suggestion):
+            _, out = run(["12345", "q"], settings=settings)
         self.assertIn("[初判] LOW", out)
         self.assertIn("[推荐]", out)
         self.assertIn("通用解释", out)
-        self.assertNotIn("先选领域", out)
+        self.assertNotIn("无分类结果", out)   # 有菜单，无需用户手动选择查询方式
 
     def test_once_stops_after_first_input(self):
         stats, out = run(["NaCl", "1", "q"], once=True)
@@ -76,7 +89,11 @@ class TestServeLoop(unittest.TestCase):
         _, out = run(["NaCl", "E=mc²", "q"], as_json=True)
         rows = [json.loads(line) for line in out.splitlines() if line.strip()]
         self.assertEqual(len(rows), 2)
-        self.assertEqual(rows[0]["level"], "MIXED")
+        self.assertEqual(rows[0]["level"], "HIGH")
+        # 诊断行里的领域/证据已换成分类结果：NaCl 归类到化学物质模板
+        self.assertEqual(rows[0]["category"], "化学物质")
+        self.assertEqual(rows[0]["category_label"], "化学物质")
+        self.assertEqual(rows[0]["domain_chips"], [])
         self.assertIn("recommended", rows[0])
 
     def test_hide_preview(self):

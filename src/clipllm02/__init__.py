@@ -32,10 +32,9 @@ from .settings import (Settings, load_defaults, load_settings, structure_signatu
                        normalize_short_classifier_source,
                        SHORT_CLASSIFIER_SOURCE_LOCAL,
                        SHORT_CLASSIFIER_SOURCE_DECISION)
-from .suggest import (build_menu, disabled_domains, resolve_domains, suggest,
-                      suggest_with_short_source)
+from .suggest import (build_menu, suggest, suggest_with_short_source)
 
-__version__ = "0.2.44"
+__version__ = "0.2.46"
 
 __all__ = [
     "AssetRef", "DomainCandidate", "FeatureSet", "InputEnvelope", "IntentOption",
@@ -60,6 +59,6 @@ __all__ = [
     "ruleset_audit",
     "normalize_short_classifier_source", "SHORT_CLASSIFIER_SOURCE_LOCAL",
     "SHORT_CLASSIFIER_SOURCE_DECISION",
-    "build_menu", "disabled_domains", "resolve_domains", "suggest",
+    "build_menu", "suggest",
     "suggest_with_short_source", "short_tier_classification",
 ]

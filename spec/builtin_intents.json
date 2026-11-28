@@ -6,9 +6,6 @@
       "id": "general.freeform",
       "label": "自定义",
       "hint": "直接描述你想要什么，或自己写提示词",
-      "domains": [
-        "*"
-      ],
       "modalities": [
         "text",
         "image",
@@ -33,9 +30,6 @@
       "id": "chem.legacy",
       "label": "综合化学条目（化学物质模板）",
       "hint": "直接复用 chem_substance 路由模板",
-      "domains": [
-        "chem"
-      ],
       "modalities": [
         "text",
         "image",
@@ -66,9 +60,6 @@
       "id": "chem.naming",
       "label": "这个式子该怎么念",
       "hint": "化学命名规则与逐字符读法",
-      "domains": [
-        "chem"
-      ],
       "modalities": [
         "text",
         "image",
@@ -97,9 +88,6 @@
       "id": "chem.reaction",
       "label": "反应条件与配平",
       "hint": "典型反应、必要条件与配平方程式",
-      "domains": [
-        "chem"
-      ],
       "modalities": [
         "text",
         "image",
@@ -129,9 +117,6 @@
       "id": "chem.compare",
       "label": "和相近物质怎么区分",
       "hint": "组成、性质与用途的对照",
-      "domains": [
-        "chem"
-      ],
       "modalities": [
         "text",
         "image",
@@ -161,9 +146,6 @@
       "id": "zh.legacy",
       "label": "综合中文条目（中文词语模板）",
       "hint": "复用完整 chinese 路由提示词",
-      "domains": [
-        "zh"
-      ],
       "modalities": [
         "text",
         "image",
@@ -194,9 +176,6 @@
       "id": "zh.rewrite",
       "label": "改写与简化",
       "hint": "换成更容易懂的说法",
-      "domains": [
-        "zh"
-      ],
       "modalities": [
         "text",
         "image",
@@ -227,9 +206,6 @@
       "id": "zh.paragraph",
       "label": "拆解这段论述",
       "hint": "论点、结构、前提与隐含假设",
-      "domains": [
-        "zh"
-      ],
       "modalities": [
         "text",
         "image",
@@ -260,9 +236,6 @@
       "id": "zh.question",
       "label": "回答这个问题",
       "hint": "先给结论，再分点给依据",
-      "domains": [
-        "zh"
-      ],
       "modalities": [
         "text",
         "image",
@@ -292,9 +265,6 @@
       "id": "zh.sentence",
       "label": "这句话在说什么",
       "hint": "科学意思、专业词与成立依据",
-      "domains": [
-        "zh"
-      ],
       "modalities": [
         "text",
         "image",
@@ -324,9 +294,6 @@
       "id": "code.legacy",
       "label": "综合代码解析（代码块模板）",
       "hint": "复用完整 code 路由提示词",
-      "domains": [
-        "code"
-      ],
       "modalities": [
         "text",
         "image",
@@ -357,9 +324,6 @@
       "id": "code.rewrite",
       "label": "怎么改写更清楚",
       "hint": "给出重构版本",
-      "domains": [
-        "code"
-      ],
       "modalities": [
         "text",
         "image",
@@ -390,9 +354,6 @@
       "id": "code.complexity",
       "label": "复杂度分析",
       "hint": "时间与空间开销",
-      "domains": [
-        "code"
-      ],
       "modalities": [
         "text",
         "image",
@@ -423,9 +384,6 @@
       "id": "code.comments",
       "label": "逐行注释",
       "hint": "给关键行加解释",
-      "domains": [
-        "code"
-      ],
       "modalities": [
         "text",
         "image",
@@ -456,9 +414,6 @@
       "id": "code.tests",
       "label": "单元测试建议",
       "hint": "该测哪些边界",
-      "domains": [
-        "code"
-      ],
       "modalities": [
         "text",
         "image",
@@ -490,9 +445,6 @@
       "id": "code.security",
       "label": "安全风险",
       "hint": "注入、越权与敏感数据",
-      "domains": [
-        "code"
-      ],
       "modalities": [
         "text",
         "image",
@@ -523,9 +475,6 @@
       "id": "en.phrase.legacy",
       "label": "综合词组解析（英语短语模板）",
       "hint": "复用完整 en_phrase 路由提示词",
-      "domains": [
-        "en"
-      ],
       "modalities": [
         "text",
         "image",
@@ -556,9 +505,6 @@
       "id": "en.phrase.register",
       "label": "语气与正式度",
       "hint": "口语 / 书面 / 讽刺，哪些场合别用",
-      "domains": [
-        "en"
-      ],
       "modalities": [
         "text",
         "image",
@@ -590,9 +536,6 @@
       "id": "en.phrase.culture",
       "label": "文化语境与禁忌",
       "hint": "英语世界里怎么用，中文读者会误用在哪",
-      "domains": [
-        "en"
-      ],
       "modalities": [
         "text",
         "image",
@@ -624,9 +567,6 @@
       "id": "en.phrase.trap",
       "label": "直译陷阱",
       "hint": "最容易被译错成什么",
-      "domains": [
-        "en"
-      ],
       "modalities": [
         "text",
         "image",
@@ -658,9 +598,6 @@
       "id": "en.legacy",
       "label": "综合词条（英语单词模板）",
       "hint": "复用完整 en_word 路由提示词",
-      "domains": [
-        "en"
-      ],
       "modalities": [
         "text",
         "image",
@@ -691,9 +628,6 @@
       "id": "en.read",
       "label": "音标与读法",
       "hint": "国际音标、音节与重音",
-      "domains": [
-        "en"
-      ],
       "modalities": [
         "text",
         "image",
@@ -722,9 +656,6 @@
       "id": "en.synonyms",
       "label": "近义词辨析",
       "hint": "和相近词有什么不同",
-      "domains": [
-        "en"
-      ],
       "modalities": [
         "text",
         "image",
@@ -756,9 +687,6 @@
       "id": "en.spelling",
       "label": "易混拼写与常见错误",
       "hint": "拼写、词形变化与误用",
-      "domains": [
-        "en"
-      ],
       "modalities": [
         "text",
         "image",
@@ -789,9 +717,6 @@
       "id": "general.explain",
       "label": "通用解释",
       "hint": "领域不明确时的兜底：说清它是什么、怎么用",
-      "domains": [
-        "*"
-      ],
       "modalities": [
         "text",
         "image",
@@ -818,9 +743,6 @@
       "id": "general.analogy",
       "label": "换个领域打比方",
       "hint": "和哪个领域结构相似，类比在哪失效",
-      "domains": [
-        "*"
-      ],
       "modalities": [
         "text",
         "image",
@@ -848,9 +770,6 @@
       "id": "general.counterintuitive",
       "label": "反常识检验",
       "hint": "哪里可能想当然，需要什么证据",
-      "domains": [
-        "*"
-      ],
       "modalities": [
         "text",
         "image",
@@ -878,9 +797,6 @@
       "id": "image.annotate",
       "label": "在原图标出关键处",
       "hint": "返回坐标框，由本地叠加回原图",
-      "domains": [
-        "image"
-      ],
       "modalities": [
         "image",
         "mixed"
@@ -907,9 +823,6 @@
       "id": "image.explain",
       "label": "理解这张图",
       "hint": "机制图 / 统计图 / 公式 / 外文：说明、趋势与译文",
-      "domains": [
-        "image"
-      ],
       "modalities": [
         "image",
         "mixed"
@@ -935,9 +848,6 @@
       "id": "image.ocr",
       "label": "提取图片中的文字",
       "hint": "OCR：文字与公式转成文本，再进入初判",
-      "domains": [
-        "image"
-      ],
       "modalities": [
         "image",
         "mixed"
@@ -963,9 +873,6 @@
       "id": "image.table",
       "label": "提取表格与数据",
       "hint": "还原行列结构与数值",
-      "domains": [
-        "image"
-      ],
       "modalities": [
         "image",
         "mixed"
@@ -992,9 +899,6 @@
       "id": "math.legacy",
       "label": "综合公式解析（LaTeX 公式模板）",
       "hint": "复用完整 latex 路由提示词",
-      "domains": [
-        "math"
-      ],
       "modalities": [
         "text",
         "image",
@@ -1025,9 +929,6 @@
       "id": "math.read",
       "label": "逐项读这个式子",
       "hint": "符号、上下标与算子的念法",
-      "domains": [
-        "math"
-      ],
       "modalities": [
         "text",
         "image",
@@ -1056,9 +957,6 @@
       "id": "math.derive",
       "label": "把它推出来",
       "hint": "从已知条件逐步推到结论",
-      "domains": [
-        "math"
-      ],
       "modalities": [
         "text",
         "image",
@@ -1095,9 +993,6 @@
       "id": "math.dimension",
       "label": "量纲与适用条件",
       "hint": "量纲是否自洽、前提是什么",
-      "domains": [
-        "math"
-      ],
       "modalities": [
         "text",
         "image",
@@ -1127,9 +1022,6 @@
       "id": "math.transforms",
       "label": "常见变形与恒等式",
       "hint": "还能写成哪些等价形式",
-      "domains": [
-        "math"
-      ],
       "modalities": [
         "text",
         "image",
@@ -1160,9 +1052,6 @@
       "id": "math.numeric",
       "label": "数值算例",
       "hint": "代入具体数算一遍",
-      "domains": [
-        "math"
-      ],
       "modalities": [
         "text",
         "image",
@@ -1193,9 +1082,6 @@
       "id": "math.intuition",
       "label": "几何 / 物理直观",
       "hint": "不看公式也能懂的解释",
-      "domains": [
-        "math"
-      ],
       "modalities": [
         "text",
         "image",
@@ -1226,9 +1112,6 @@
       "id": "math.generalize",
       "label": "推广与一般化",
       "hint": "更一般的形式是什么",
-      "domains": [
-        "math"
-      ],
       "modalities": [
         "text",
         "image",
@@ -1259,9 +1142,6 @@
       "id": "physics.distinguish",
       "label": "与相近量的区别",
       "hint": "别和哪个量混淆",
-      "domains": [
-        "physics"
-      ],
       "modalities": [
         "text",
         "image",
@@ -1301,9 +1181,6 @@
       "id": "physics.evidence",
       "label": "实验 / 观测依据",
       "hint": "凭什么相信它",
-      "domains": [
-        "physics"
-      ],
       "modalities": [
         "text",
         "image",

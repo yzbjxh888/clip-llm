@@ -82,7 +82,7 @@ def cmd_request(args) -> int:
     settings = load_settings(args.config) if args.config else load_defaults()
     selection = UserSelection(
         request_id=new_id("req"), envelope_id=new_id("env"),
-        domain_id=args.domain or "*", intent_id=args.intent or None,
+        domain_id="*", intent_id=args.intent or None,
         format_id=args.format or "static",
         custom_instruction=args.custom, free_input_mode=args.mode,
         style_ref=args.style_ref,
@@ -183,7 +183,6 @@ def main(argv=None) -> int:
     p = sub.add_parser("request", help="演示 UserSelection → 缓存键")
     p.add_argument("text")
     p.add_argument("--intent")
-    p.add_argument("--domain", default="*")
     p.add_argument("--format", default="static")
     p.add_argument("--custom")
     p.add_argument("--mode", default="instruction", choices=["instruction", "prompt"])

@@ -15,7 +15,8 @@ import traceback
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtCore import (QObject, QSignalBlocker, Qt, QThread, QTimer, QUrl,
+                            Signal)
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QMenu, QSystemTrayIcon,
@@ -24,16 +25,15 @@ from PySide6.QtWidgets import (
 from ..desktop.clipboard_worker import ClipboardWorker  # noqa: F401 (serve 兼容)
 from .clipboard_monitor import ClipboardMonitor
 from ..desktop.gateway import Gateway, GatewayConfig, GatewayResult, ResultCache
-from ..features import extract_features
 from ..modality import AssetStore
 from ..models import (
-    DomainCandidate, FlowDecision, InputEnvelope, Preferences, Suggestion, UserSelection,
+    FlowDecision, InputEnvelope, Preferences, UserSelection,
     new_id, sha256_text,
 )
 from ..policy import preflight, run_flow
 from ..prompts import build_request_prompt, followup_system
 from ..serve import ClipboardReader
-from ..settings import Settings, structure_signature
+from ..settings import Settings, is_vision_intent, structure_signature
 from ..suggest import (auto_followup_intent, build_menu, suggest,
                        suggest_with_short_source)
 from .config import DEFAULT_DESKTOP_DUP_TTL, load_config, settings_from_data
@@ -57,6 +57,15 @@ def strip_image_refs(text: str) -> str:
     这类标记不是用户要查的内容，混进查询会把结果变成一长串本地路径。
     """
     return _IMAGE_REF.sub("", text or "").strip()
+
+
+def query_display_text(text: str) -> str:
+    """查询框的显示串：去首尾空白、换行折叠为空格、最多 140 字（v23）。
+
+    `_last_query_text` 仍保存完整原文；串扰守卫同时比对原文与本函数的输出，
+    避免显示串被截断/折叠后精确相等判失败，让旧正文漏进视觉提示词。
+    """
+    return re.sub(r"[\r\n]+", " ", (text or "").strip())[:140]
 
 
 class _Bridge(QObject):
@@ -195,6 +204,12 @@ class StudioApp(QObject):
             self.window.show_without_focus(bring_to_front=True)
 
     # -- 诊断与策略上下文 ---------------------------------------------------
+    def _display_query_text(self, text: str) -> None:
+        """把所查内容写进顶部查询框；信号隔离，显示本身不发新查询（v23）。"""
+        edit = self.window.query_edit
+        blocker = QSignalBlocker(edit)
+        edit.setText(query_display_text(text))
+
     def _diag(self, event: str, **fields) -> None:
         """结构化单行诊断；仅在 CLIPLLM_DIAG 下输出，绝不打印原文与 Key。"""
         if not os.environ.get("CLIPLLM_DIAG"):
@@ -235,7 +250,6 @@ class StudioApp(QObject):
             self.on_intent(t, data)
 
         tab.intent_selected.connect(_on_tab_intent)
-        tab.domain_changed.connect(lambda did, t=tab: self.on_domain(t, did))
         tab.category_changed.connect(
             lambda cid, t=tab: self.on_category(t, cid))
         tab.new_tab_requested.connect(self.on_new_tab)
@@ -473,13 +487,15 @@ class StudioApp(QObject):
             # 新查询必须把常驻窗口带到前面，否则只会被 Chrome 盖住，
             # 用户只能看到 GNOME 的「已就绪」通知
             self.window.show_without_focus(bring_to_front=True)
-            # 与 _present_envelope 一致：正文已经进了标签页，查询框不能留残留，
-            # 否则下一次截图会把它当成「附加要求」拼进视觉提示词（串扰）。
+            # v23：正文已经进了标签页，但用户也要在顶栏看到所查内容；
+            # 显示串与完整原文分离，串扰守卫同时比对两者（见 on_vision）。
             if (env.text or "").strip():
                 # 只记有正文的那一次：图片信封不能把这条记忆冲掉，
                 # 否则旧正文又被当成新要求。
                 self._last_query_text = env.text.strip()
-            self.window.query_edit.clear()
+                self._display_query_text(env.text or "")
+            else:
+                self.window.query_edit.clear()
             if auto_submit:
                 # 同一事件循环里直接续跑：初判菜单不会被真正显示出来
                 self._auto_submit(tab, force_route=force_route)
@@ -492,7 +508,7 @@ class StudioApp(QObject):
             return None
         candidates = [i for i in self.settings.intents
                       if i.enabled and i.primary_route == route_id
-                      and "image" not in i.domains]
+                      and not is_vision_intent(i, self.settings.routes)]
         if not candidates:
             return None
         return sorted(candidates, key=lambda i: i.order)[0].id
@@ -521,8 +537,7 @@ class StudioApp(QObject):
                 tab._goto_result()
             self.on_intent(tab, {
                 "envelope_id": env.envelope_id,
-                "domain_id": (menu.domain_chips[0].id
-                              if menu.domain_chips else "*"),
+                "domain_id": "*",
                 "intent_id": intent_id,
                 "format_id": intent.default_format,
                 "custom_instruction": None,
@@ -531,39 +546,6 @@ class StudioApp(QObject):
                 "allowed_route_ids": ([intent.primary_route]
                                       if intent.primary_route else []),
             })
-        except Exception:
-            self.state.errors.append(traceback.format_exc(limit=3))
-
-    def on_domain(self, tab, domain_id: str) -> None:
-        try:
-            env = tab.env
-            if env is None:
-                return
-            # 换领域同样要重跑策略：此前直接复用旧 PolicyResult，规则改严后
-            # 换一次领域就能绕过硬否决。
-            policy = preflight(env, self.settings,
-                               runtime=self._policy_runtime(),
-                               sensitive_patterns=self._sensitive_patterns())
-            if not policy.allowed:
-                tab.invalidated = True
-                self._diag("reject-domain",
-                           reasons=",".join(policy.block_reasons) or "-")
-                return
-            label = next((d["label"] for d in self.settings.domains
-                          if d["id"] == domain_id), domain_id)
-            candidate = DomainCandidate(id=domain_id, label=label, score=1.0,
-                                        evidence=("用户手动选择领域",))
-            s = Suggestion(
-                envelope_id=env.envelope_id, modality=env.modality,
-                features=(tab.suggestion.features if tab.suggestion
-                          else extract_features(env, self.settings.thresholds)),
-                domain_candidates=(candidate,), level="HIGH",
-                warnings=policy.warnings,
-                classification=(tab.suggestion.classification
-                                if tab.suggestion else None))
-            tab.set_context(env, policy, s,
-                            build_menu(s, self.settings, self.state.prefs),
-                            fresh=False)
         except Exception:
             self.state.errors.append(traceback.format_exc(limit=3))
 
@@ -589,7 +571,7 @@ class StudioApp(QObject):
                 return
             # 追问：本轮正文只是本次追问，不改动 tab.env，
             # 这样「复制再查询」仍然拿原始输入。
-            # 追问走真正的多轮：system 沿用上一轮领域设定（输出契约已换成
+            # 追问走真正的多轮：system 沿用上一轮类别/模板设定（输出契约已换成
             # 自由作答），历史消息由 chat_history 提供。pop 而不只是 get，
             # 避免下次普通查询误用追问内容。
             followup = tab.__dict__.pop("_followup", None)
@@ -606,7 +588,7 @@ class StudioApp(QObject):
                 # 拦截时已提示过，这里再点按钮不再触碰窗口。
                 self._diag("reject-invalidated", gen=tab.request_generation)
                 return
-            # 硬否决统一防线：自由输入 / Ctrl+R / 旧标签残留 / 领域切换 /
+            # 硬否决统一防线：自由输入 / Ctrl+R / 旧标签残留 / 类别切换 /
             # 改设置后不重启全部收敛到这里，请求之前不再存在旁路。
             policy = preflight(env, self.settings,
                                runtime=self._policy_runtime(),
@@ -667,7 +649,7 @@ class StudioApp(QObject):
             self._diag("submit", gen=generation)
             selection = UserSelection(
                 request_id=new_id("req"), envelope_id=env.envelope_id,
-                domain_id=str(data.get("domain_id") or "*"),
+                domain_id="*",
                 intent_id=data.get("intent_id"),
                 format_id=str(data.get("format_id") or "static"),
                 custom_instruction=data.get("custom_instruction"),
@@ -676,8 +658,7 @@ class StudioApp(QObject):
                 allowed_route_ids=tuple(data.get("allowed_route_ids") or ()),
             )
             if selection.intent_id:
-                self.state.prefs.record(env.text_hash, selection.intent_id,
-                                        selection.domain_id)
+                self.state.prefs.record(env.text_hash, selection.intent_id)
             composed = build_request_prompt(selection, self.settings,
                                             content=content_text)
             if system_override:
@@ -811,10 +792,10 @@ class StudioApp(QObject):
             self.state.errors.append(traceback.format_exc(limit=3))
 
     def on_followup(self, tab, text: str) -> None:
-        """在同一标签内继续追问：保留领域设定与问答历史，放开输出格式。
+        """在同一标签内继续追问：保留类别设定与问答历史，放开输出格式。
 
         不是"换一段正文重新查"，而是把上一轮的用户输入与模型原始返回作为
-        ``history`` 一起发给模型。system 保留上一轮的领域 / 角色 / 角度，
+        ``history`` 一起发给模型。system 保留上一轮的类别 / 角色 / 角度，
         只把末尾的「严格 JSON」输出契约换成自由作答规则——第一次查询要
         结构化字段，追问要的是一段接得上话的自然回答。
         """
@@ -984,7 +965,11 @@ class StudioApp(QObject):
             # 但如果那就是上一次提交的正文（查询框没清干净），它是残留而不是
             # 要求：照单全收会让视觉模型去解释上一段文字（串扰）。
             query_text = self.window.query_edit.text().strip()
-            if query_text and query_text == self._last_query_text:
+            # v23：框里可能是截断/折叠后的显示串，必须与完整原文一并比对，
+            # 否则守卫漏判、旧正文会漏进视觉提示词。
+            residual = {self._last_query_text,
+                        query_display_text(self._last_query_text)}
+            if query_text and query_text in residual:
                 self._diag("vision-drop-residual-text",
                            chars=len(query_text))
                 self.window.query_edit.clear()

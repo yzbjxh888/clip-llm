@@ -295,7 +295,7 @@ class TestBlockedContentIsSilent(unittest.TestCase):
         app.process_text("https://example.com", source="test")
         self.assertIsNotNone(app.window.current_tab().env)
 
-    def test_domain_change_cannot_bypass_tightened_rule(self):
+    def test_category_change_cannot_bypass_tightened_rule(self):
         app = self.app
         data = app.settings.as_dict()
         data["policy"]["rules"]["url"]["enabled"] = False
@@ -306,9 +306,14 @@ class TestBlockedContentIsSilent(unittest.TestCase):
         data2["policy"]["rules"]["url"]["enabled"] = True
         app.reload_settings(data2)
         self.assertTrue(tab.invalidated)
-        menu = tab.menu
-        app.on_domain(tab, "en")
-        self.assertIs(tab.menu, menu)                     # 未被重建
+        requests = app.state.stats["requests"]
+        app.on_category(tab, "英语单词")
+        self.assertEqual(tab.menu.category, "英语单词")
+        # 类别切换只重建菜单，不能自己提交请求；硬否决统一收敛到 on_intent。
+        self.assertEqual(app.state.stats["requests"], requests)
+        app.on_intent(tab, {"intent_id": "en.read", "format_id": "static"})
+        self.assertTrue(tab.invalidated)                     # 收紧后的规则仍旧拦住
+        self.assertEqual(app.state.stats["requests"], requests)
 
 
 class TestResultRendering(unittest.TestCase):
@@ -1873,10 +1878,10 @@ class TestScreenshotTextResidue(unittest.TestCase):
     def tearDown(self):
         stop(self.app)
 
-    def test_text_query_clears_query_box(self):
-        """文本查询已经进了标签页，查询框必须清空。"""
+    def test_text_query_shows_query_text(self):
+        """v23：顶栏显示所查内容；完整原文仍记住供串扰守卫比对。"""
         self.app.process_text(self.FORMULA, source="clipboard")
-        self.assertEqual(self.app.window.query_edit.text(), "")
+        self.assertEqual(self.app.window.query_edit.text(), self.FORMULA)
         self.assertEqual(self.app._last_query_text, self.FORMULA)
 
     def test_residual_text_is_not_attached_to_screenshot(self):
@@ -2378,7 +2383,11 @@ class TestVisionAutoContinue(unittest.TestCase):
         self.app._auto_submit(tab)
         self.assertIn("intent_id", got)
         intent = self.app.settings.intent(got["intent_id"])
-        self.assertNotIn("image", intent.domains)
+        # 领域标签已移除：图片方式由 is_vision_intent（route 的 vision 标记
+        # 或 image.* id）认定，自动续跑只能落到文本模板上。
+        from clipllm02.settings import is_vision_intent
+        self.assertEqual(intent.domains, ())
+        self.assertFalse(is_vision_intent(intent, self.app.settings.routes))
         self.assertEqual(intent.primary_route, "LaTeX 公式")
 
     def test_auto_followup_goes_straight_to_result(self):
@@ -2418,6 +2427,8 @@ class TestVisionAutoContinue(unittest.TestCase):
     def test_pinned_route_overrides_classification(self):
         """图片方式指定了文本模板时，按它选，而不是按判类结果。"""
         self.assertEqual(self.app._pinned_intent("LaTeX 公式"), "math.legacy")
+        # 纯图片 route 没有可承接的文本方式，不能当下游模板。
+        self.assertIsNone(self.app._pinned_intent("图片识别"))
         self.assertIsNone(self.app._pinned_intent("no_such_route"))
 
     def test_vision_done_auto_submits_with_auto_followup(self):

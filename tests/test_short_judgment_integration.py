@@ -60,14 +60,28 @@ class TestShortSourceSelection(unittest.TestCase):
         req.assert_not_called()
         self.assertEqual(out.classification, base.classification)
 
-    def test_decision_failure_is_explicit_no_result(self):
+    def test_decision_failure_falls_back_to_local_classification(self):
+        """v22 推翻 FR-020：失败不再是无结果，而是回退本地分类结果。"""
         s = _decision_settings()
         env = InputEnvelope.for_text("NaCl")
         policy = preflight(env, s)
+        base = suggest(env, policy, s)
         with patch.object(gateway_mod, "request_route", return_value=""):
             out = suggest_mod.suggest_with_short_source(env, policy, s)
-        self.assertIsNone(out.classification, "no silent fallback to regex")
-        self.assertTrue(any("决策模型" in w for w in out.warnings))
+        # 等价保证：本地规则结果原样保留，且明确标注为已回退本地分类。
+        self.assertIsNotNone(out.classification,
+                             "decision-model failure must fall back to local")
+        self.assertEqual(out.classification.category,
+                         base.classification.category)
+        self.assertEqual(out.classification.category, "化学物质")
+        self.assertEqual(out.classification.reason,
+                         base.classification.reason)
+        self.assertEqual(out.classification.reason, "chem")
+        self.assertNotEqual(out.classification.reason, "decision_model")
+        self.assertEqual(out.suggested_route, out.classification.category)
+        self.assertEqual(out.level, "HIGH")
+        self.assertTrue(any("已用本地分类" in w for w in out.warnings))
+        self.assertFalse(any("请手动选择查询方式" in w for w in out.warnings))
 
     def test_mid_tier_never_calls_decision_model(self):
         s = _decision_settings()

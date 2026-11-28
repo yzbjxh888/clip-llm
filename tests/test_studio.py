@@ -169,7 +169,7 @@ class TestQueryTabTwoLayers(unittest.TestCase):
         self.assertIsNone(captured[0]["intent_id"])
         self.assertIn("晶体结构", captured[0]["custom_instruction"])
 
-    def test_domain_chip_emits(self):
+    def test_chip_always_emits_category(self):
         # 有类别初判：chips 显示类别，点击发 category_changed
         self.tab.set_context(self.env, self.policy, self.s, self.menu)
         captured = []
@@ -177,15 +177,23 @@ class TestQueryTabTwoLayers(unittest.TestCase):
         self.tab._select_chip(0)
         self.assertEqual(captured[0], self.menu.category_chips[0].id)
 
-        # 无类别初判（如纯图片资产）：回退到领域 chips
+        # 无类别初判（如纯图片资产）：下拉仍列全部启用的 route 类别，
+        # 不再回退到领域 chips；点击照旧发 category_changed。
         from dataclasses import replace as dc_replace
         plain = dc_replace(self.s, classification=None)
         plain_menu = build_menu(plain, self.settings)
         self.tab.set_context(self.env, self.policy, plain, plain_menu)
-        domains = []
-        self.tab.domain_changed.connect(domains.append)
+        self.assertFalse(plain_menu.category_chips)
+        expected = [c.id for c in self.tab._fallback_categories()]
+        self.assertEqual(self.tab._chip_ids, expected)
+        self.assertEqual(set(expected),
+                         {rid for rid, pack in self.settings.routes.items()
+                          if pack.get("enabled", True)})
+        self.assertFalse(hasattr(self.tab, "domain_changed"))
+        plain_captured = []
+        self.tab.category_changed.connect(plain_captured.append)
         self.tab._select_chip(0)
-        self.assertEqual(domains[0], plain_menu.domain_chips[0].id)
+        self.assertEqual(plain_captured[0], expected[0])
 
     def test_show_result_and_look(self):
         self.tab.show_result("<p>结果</p>", title="解释结果", preview_only=True)
@@ -278,11 +286,12 @@ class TestStudioApp(unittest.TestCase):
         self.app.on_copy_query("H2O")
         self.assertIn("H2O", self.app.window.current_tab().preview.text())
 
-    def test_domain_change(self):
+    def test_category_change(self):
         self.app.process_text("NaCl", source="test")
         tab = self.app.window.current_tab()
-        self.app.on_domain(tab, "en")
-        self.assertEqual(tab.menu.domain_chips[0].id, "en")
+        self.app.on_category(tab, "英语单词")
+        self.assertEqual(tab.menu.category, "英语单词")
+        self.assertEqual(tab.menu.category_chips[0].id, "英语单词")
         self.assertTrue(tab.menu.recommended)
 
     def test_settings_are_editable(self):

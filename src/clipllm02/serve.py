@@ -135,10 +135,12 @@ def render_menu(env: InputEnvelope, policy, suggestion: Suggestion,
     lines.append(f"[输入] {env.modality} · {len(env.text or '')} 字符 · 预览: {preview}")
     lines.append(f"[策略] {policy.level}"
                  + (f"  ⚠ {' / '.join(policy.warnings)}" if policy.warnings else ""))
-    chips = " / ".join(c.label for c in menu.domain_chips) or "无"
-    lines.append(f"[初判] {menu.level}  {chips}")
-    if suggestion.domain_candidates and suggestion.domain_candidates[0].evidence:
-        lines.append("[证据] " + "；".join(suggestion.domain_candidates[0].evidence))
+    label = menu.category_label or menu.category or "无"
+    lines.append(f"[初判] {menu.level}  {label}")
+    cls = suggestion.classification
+    if cls is not None:
+        evidence = "；".join(e for c in cls.candidates for e in c.evidence)
+        lines.append("[证据] " + (evidence or f"初判规则：{cls.reason}"))
     lines.append("[推荐]")
     if menu.recommended:
         for idx, opt in enumerate(menu.recommended, 1):
@@ -146,7 +148,8 @@ def render_menu(env: InputEnvelope, policy, suggestion: Suggestion,
             lines.append(f"   {idx}. {opt.intent.label} "
                          f"({opt.intent.default_format}){default}")
     else:
-        lines.append("   （先选领域）" if menu.level == "LOW" else "   （无可用项）")
+        lines.append("   （无分类结果，请手动选择查询方式）"
+                     if menu.level == "LOW" else "   （无可用项）")
     if menu.others:
         lines.append("[其他角度] " + " / ".join(o.intent.label for o in menu.others))
     if menu.grayed:
@@ -203,7 +206,7 @@ def _choose(state: _State, index: int, *, free_text: str | None = None) -> str |
 
     selection = UserSelection(
         request_id=new_id("req"), envelope_id=env.envelope_id,
-        domain_id=menu.domain_chips[0].id if menu.domain_chips else "*",
+        domain_id="*",
         intent_id=intent.id if intent else None,
         format_id=fmt, custom_instruction=custom,
         allowed_route_ids=(intent.primary_route,) if intent and intent.primary_route else (),
@@ -211,7 +214,7 @@ def _choose(state: _State, index: int, *, free_text: str | None = None) -> str |
     composed = build_request_prompt(selection, state.settings,
                                     content=env.text or "")
     if intent:
-        state.prefs.record(env.text_hash, intent.id, selection.domain_id)
+        state.prefs.record(env.text_hash, intent.id)
     return render_selection(selection, composed, state.settings, env)
 
 

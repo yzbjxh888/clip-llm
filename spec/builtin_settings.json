@@ -30,9 +30,7 @@
   },
   "menu": {
     "enabled": true,
-    "show_other_domains": true,
     "show_disabled_items": "grayed",
-    "other_per_domain": 3,
     "remember_last_intent": true,
     "default_intent_policy": "last_used",
     "auto_submit": false,
@@ -46,22 +44,6 @@
     "mode": "instruction",
     "max_chars": 2000,
     "max_prompt_chars": 4000
-  },
-  "feature_switches": {
-    "en_query": true,
-    "zh_query": true,
-    "latex_query": true,
-    "chem_query": true,
-    "code_query": true,
-    "image_intents": true
-  },
-  "detection": {
-    "high": 0.8,
-    "mid": 0.5,
-    "gap": 0.15,
-    "mixed_min_score": 0.8,
-    "max_candidates": 3,
-    "score_mode": "heuristic"
   },
   "formats": {
     "enabled": [
@@ -90,7 +72,6 @@
         "id": "origin",
         "label": "历史背景与起源",
         "hint": "它从哪来、为什么会出现",
-        "domains": [],
         "order": 10,
         "enabled": true,
         "prompt": "请从历史背景与起源的角度解释用户输入：它最早出现在什么语境，为什么会被提出或流行。严格按 JSON 输出，至少包含 title 与 answer。"
@@ -99,7 +80,6 @@
         "id": "development",
         "label": "发展过程",
         "hint": "经历了哪些阶段与关键转折",
-        "domains": [],
         "order": 20,
         "enabled": true,
         "prompt": "请从发展过程的角度解释用户输入：按时间或阶段说明关键变化、转折与当前状态。严格按 JSON 输出，至少包含 title 与 answer。"
@@ -108,7 +88,6 @@
         "id": "interpretation",
         "label": "其他解读方式",
         "hint": "还有哪些不同理解",
-        "domains": [],
         "order": 30,
         "enabled": true,
         "prompt": "请给出对用户输入的其他可能解读方式，逐条说明每种理解成立的条件与差别。严格按 JSON 输出，至少包含 title 与 answer。"
@@ -117,7 +96,6 @@
         "id": "debate",
         "label": "争议与不同观点",
         "hint": "围绕它有哪些分歧",
-        "domains": [],
         "order": 40,
         "enabled": true,
         "prompt": "请列出围绕用户输入的常见争议与不同观点，说明各方依据与分歧点。严格按 JSON 输出，至少包含 title 与 answer。"
@@ -126,7 +104,6 @@
         "id": "application",
         "label": "实际应用场景",
         "hint": "在真实场景里怎么用",
-        "domains": [],
         "order": 50,
         "enabled": true,
         "prompt": "请说明用户输入在真实场景中的应用方式，给出典型例子与适用边界。严格按 JSON 输出，至少包含 title 与 answer。"
@@ -135,7 +112,6 @@
         "id": "comparison",
         "label": "与相近概念对比",
         "hint": "它和相邻概念怎么区分",
-        "domains": [],
         "order": 60,
         "enabled": true,
         "prompt": "请把用户输入与最相近的概念做对比，给出可判定的分界条件与常见混淆点。严格按 JSON 输出，至少包含 title 与 answer。"
@@ -165,170 +141,6 @@
     "line_para_min_lines": 3,
     "line_para_min_len": 2
   },
-  "domains": [
-    {
-      "id": "math",
-      "label": "数学 / 公式",
-      "switch": "latex_query",
-      "score": 0.92,
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
-      "when": {
-        "feature": "latex_signal",
-        "op": "eq",
-        "value": true
-      },
-      "evidence": [
-        "检测到 LaTeX 定界符或数学命令"
-      ]
-    },
-    {
-      "id": "physics",
-      "label": "物理",
-      "switch": "latex_query",
-      "score": 0.87,
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
-      "when": {
-        "any": [
-          {
-            "feature": "physics_signal",
-            "op": "eq",
-            "value": true
-          },
-          {
-            "feature": "physics_term",
-            "op": "eq",
-            "value": true
-          }
-        ]
-      },
-      "evidence": [
-        "检测到物理量纲、物理常量或物理术语"
-      ]
-    },
-    {
-      "id": "chem",
-      "label": "化学",
-      "switch": "chem_query",
-      "score": 0.9,
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
-      "when": {
-        "feature": "chem_signal",
-        "op": "eq",
-        "value": true
-      },
-      "evidence": [
-        "检测到两个及以上元素符号组合或化学式结构"
-      ]
-    },
-    {
-      "id": "code",
-      "label": "编程",
-      "switch": "code_query",
-      "score": 0.88,
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
-      "when": {
-        "feature": "code_signal",
-        "op": "eq",
-        "value": true
-      },
-      "evidence": [
-        "检测到代码关键字、多行缩进或命令行特征"
-      ]
-    },
-    {
-      "id": "en",
-      "label": "英语 / 语言",
-      "switch": "en_query",
-      "score": 0.82,
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
-      "when": {
-        "any": [
-          {
-            "feature": "is_word",
-            "op": "eq",
-            "value": true
-          },
-          {
-            "feature": "is_phrase",
-            "op": "eq",
-            "value": true
-          },
-          {
-            "feature": "en_sentence",
-            "op": "eq",
-            "value": true
-          }
-        ]
-      },
-      "evidence": [
-        "检测到英文单词、短语或句子结构"
-      ]
-    },
-    {
-      "id": "zh",
-      "label": "中文 / 术语",
-      "switch": "zh_query",
-      "score": 0.8,
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
-      "when": {
-        "all": [
-          {
-            "feature": "has_cn",
-            "op": "eq",
-            "value": true
-          },
-          {
-            "not": {
-              "feature": "code_signal",
-              "op": "eq",
-              "value": true
-            }
-          }
-        ]
-      },
-      "evidence": [
-        "检测到中文字符且不是代码"
-      ]
-    },
-    {
-      "id": "image",
-      "label": "图像内容",
-      "switch": "image_intents",
-      "score": 0.85,
-      "modalities": [
-        "image",
-        "mixed"
-      ],
-      "when": null,
-      "evidence": [
-        "输入含图片资源"
-      ]
-    }
-  ],
   "routes": {
     "英语单词": {
       "id": "英语单词",

@@ -12,10 +12,14 @@ class TestDefaults(unittest.TestCase):
         self.assertEqual([e.as_dict() for e in errors], [])
 
     def test_defaults_cover_all_five_dimensions(self):
+        """v21: 领域维度已移除；其余维度齐备，且出厂配置不含领域键。"""
         s = load_defaults()
         self.assertEqual(s.trigger_policy, "menu")
         self.assertEqual(s.disabled_route_action, "hide_from_menu")
-        self.assertTrue(s.domains)
+        # 领域分类器整套配置从出厂 spec 消失（默认数据里也显式断言）
+        for key in ("domains", "detection", "feature_switches"):
+            self.assertNotIn(key, s.data)
+        self.assertTrue(all("domains" not in i for i in s.data["intents"]))
         self.assertTrue(s.intents)
         self.assertTrue(s.routes)
         self.assertTrue(s.providers)
@@ -80,11 +84,26 @@ class TestDefaults(unittest.TestCase):
         self.assertTrue(any("未知特征" in e.message for e in errors))
 
     def test_unknown_domain_reported(self):
+        """v21: 非法 primary_route 报出具名错误；旧 domains 键被静默丢弃。"""
+        # 领域校验已移除，等价保证改为「无效主路由必须报字段级具名错误」
         settings = load_defaults()
         data = settings.as_dict()
-        data["intents"][0]["domains"] = ["not_a_domain"]
+        bad_id = data["intents"][0]["id"]
+        data["intents"][0]["primary_route"] = "not_a_route"
         errors = validate(load_settings(data))
-        self.assertTrue(any("未定义的领域" in e.message for e in errors))
+        self.assertTrue(any("主路由 not_a_route 不存在" in e.message
+                            for e in errors))
+        self.assertTrue(any(e.tab == "intents" and e.field == bad_id
+                            for e in errors))
+
+        # 第二个门：旧配置的 domains 键迁移时必须丢弃，且不得报错
+        legacy = settings.as_dict()
+        legacy["domains"] = [{"id": "not_a_domain", "label": "旧领域"}]
+        legacy["intents"][0]["domains"] = ["not_a_domain"]
+        loaded = load_settings(legacy)
+        self.assertNotIn("domains", loaded.data)
+        self.assertTrue(all("domains" not in i for i in loaded.data["intents"]))
+        self.assertEqual([e.as_dict() for e in validate(loaded)], [])
 
 
 class TestStructureSignature(unittest.TestCase):

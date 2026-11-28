@@ -315,7 +315,7 @@ class _TempConfigHome(unittest.TestCase):
 
 
 class TestMigrationPersists(_TempConfigHome):
-    def test_config_version_10_to_13_migration_writes_and_is_idempotent(self):
+    def test_config_version_10_to_14_migration_writes_and_is_idempotent(self):
         data = load_defaults().as_dict()
         data["routes"]["英语句子"] = {
             "id": "英语句子", "label": "英语句子", "enabled": True,
@@ -325,6 +325,17 @@ class TestMigrationPersists(_TempConfigHome):
         }
         data.setdefault("route_prompts", {})["英语句子"] = "翻译成中文。"
         data["config_version"] = 10
+        # v21 之前的用户配置仍带领域分类器字段；迁移必须丢弃且不碰用户模板。
+        data["domains"] = [{"id": "chem", "label": "化学物质", "enabled": True}]
+        data["detection"] = {"enabled": True, "top_domain": "chem"}
+        data["feature_switches"] = {"en_query": True, "show_other_domains": True}
+        data.setdefault("menu", {})["show_other_domains"] = True
+        data["menu"]["other_per_domain"] = {"chem": ["view.chem"]}
+        items = data.setdefault("other_views", {}).setdefault("items", [])
+        if items:
+            items[0]["domains"] = ["chem"]
+        for intent in data.get("intents") or ():
+            intent["domains"] = ["chem"]
         path = config_mod.config_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(data, ensure_ascii=False, indent=2),
@@ -333,7 +344,7 @@ class TestMigrationPersists(_TempConfigHome):
         with self._no_network():
             config_mod.load_config()
             disk = self._disk()
-            self.assertEqual(disk["config_version"], 13, "迁移必须升到当前版本 13")
+            self.assertEqual(disk["config_version"], 14, "迁移必须升到当前版本 14")
             pack = disk["routes"]["英语句子"]
             self.assertEqual(list(pack["fields"]), GENERIC_FIELDS)
             self.assertEqual(list(pack["sections"]), GENERIC_SECTION_KEYS)
@@ -341,6 +352,18 @@ class TestMigrationPersists(_TempConfigHome):
             self.assertEqual(disk["route_prompts"]["英语句子"], "翻译成中文。")
             # 出厂路由各归各位（票25）保持不动
             self.assertEqual(list(disk["routes"][EN_WORD]["fields"]), EN_FIELDS)
+
+            # v21: 旧领域键必须从磁盘消失，用户自定义提示词必须保留。
+            for key in ("domains", "detection", "feature_switches"):
+                self.assertNotIn(key, disk, f"旧版 {key} 键未从磁盘迁移掉")
+            self.assertNotIn("show_other_domains", disk["menu"])
+            self.assertNotIn("other_per_domain", disk["menu"])
+            for view in disk["other_views"]["items"]:
+                self.assertNotIn("domains", view)
+            for intent in disk["intents"]:
+                self.assertNotIn("domains", intent,
+                                 f"{intent.get('id')} 仍带旧领域标签")
+            self.assertEqual(disk["route_prompts"]["英语句子"], "翻译成中文。")
 
             config_mod.load_config()   # 重启：不得再漂移
             self.assertEqual(self._disk(), disk)

@@ -11,14 +11,18 @@ import os
 import re
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QPalette
+from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QUrl, Signal
+from PySide6.QtGui import (
+    QColor, QDesktopServices, QIcon, QKeySequence, QPalette, QPainter, QPen,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,
+    QToolTip,
     QDialogButtonBox, QFileDialog, QFormLayout,
     QFrame, QGridLayout, QHBoxLayout,
     QHeaderView, QInputDialog, QKeySequenceEdit, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QPlainTextEdit, QPushButton, QRadioButton, QScrollArea, QSpinBox,
+    QListWidgetItem, QPlainTextEdit, QPushButton, QRadioButton, QSpinBox,
     QSizePolicy, QTabWidget, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget,
 )
@@ -30,28 +34,67 @@ from ..settings import (
     apply_decision_model_json, apply_route_template_json, load_defaults,
     route_template_json, validate)
 from .config import (
-    DEFAULT_HOTKEYS, HOTKEY_LABELS, load_legacy, save_config,
+    DEFAULT_HOTKEYS, HOTKEY_LABELS, load_config, load_legacy, save_config,
 )
 from .theme_tokens import (
     QSS_SCROLL_AREA, TYPO_BODY_MD, TYPO_BODY_SM, TYPO_HEADLINE_LG,
-    TYPO_HEADLINE_MD, TYPO_LABEL_SM, BORDER_WIDTH,
-    SPACING_SM, SPACING_MD, SPACING_LG, SPACING_XS, RADIUS_DEFAULT, RADIUS_ITEM,
+    TYPO_LABEL_SM, BORDER_WIDTH,
+    SPACING_SM, SPACING_XS, RADIUS_ITEM,
     build_qss, tokens,
 )
+from .settings_skin import (
+    SECTIONS, SectionHeaderCard, SectionNav, SettingsHeader,
+    SettingsScrollArea, StatusLabel, build_section_badges,
+    build_settings_skin_qss, skin_tokens,
+)
 
-# 领域树顶层顺序（含通用）
-DOMAIN_ORDER = (
-    ("chem", "化学"), ("en", "英语 / 语言"), ("zh", "中文 / 术语"),
-    ("math", "数学 / 公式"), ("physics", "物理"), ("code", "编程"),
-    ("image", "图像内容"), ("*", "通用"),
-)
-# 领域总开关（多个领域可共享一个 switch，如 math/physics 共用 latex_query）
-SWITCH_LABELS = (
-    ("en_query", "英语 / 单词 / 词组"), ("zh_query", "中文 / 术语"),
-    ("latex_query", "数学 / 物理 / 公式"), ("chem_query", "化学"),
-    ("code_query", "编程"), ("image_intents", "图像意图"),
-)
+def _is_image_intent(data: dict, routes: dict) -> bool:
+    """图片方式由主路由的 vision 标记或 image.* id 认定（领域标签已移除）。"""
+    rid = str(data.get("primary_route") or "")
+    if (routes.get(rid) or {}).get("vision"):
+        return True
+    return str(data.get("id") or "").startswith("image.")
+
 FORMAT_IDS = ("static", "table", "interactive", "annotate")
+
+
+def _action_icon(kind: str, color: str, size: int = 16) -> QIcon:
+    """与顶栏线条图标同风格的按钮图标，不依赖外部资源。"""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(QPen(QColor(color), 1.5, Qt.SolidLine,
+                        Qt.RoundCap, Qt.RoundJoin))
+    painter.setBrush(Qt.NoBrush)
+    c = size / 2.0
+    if kind == "save":                      # 软盘
+        painter.drawRect(3, 3, size - 6, size - 6)
+        painter.drawLine(5, 3, 5, 7)
+        painter.drawLine(5, 7, size - 5, 7)
+        painter.drawLine(5, size - 6, size - 5, size - 6)
+    elif kind == "apply":                   # 勾
+        painter.drawLine(3.5, c + 1, 6.5, size - 4)
+        painter.drawLine(6.5, size - 4, size - 3.5, 4)
+    elif kind == "cancel":                  # 叉
+        painter.drawLine(4, 4, size - 4, size - 4)
+        painter.drawLine(size - 4, 4, 4, size - 4)
+    else:                                   # 恢复：回转箭头
+        painter.drawArc(3, 3, size - 6, size - 6, 40 * 16, 300 * 16)
+        painter.drawLine(size - 5, 4, size - 4, 8)
+        painter.drawLine(size - 4, 8, size - 9, 6)
+    painter.end()
+    return QIcon(pixmap)
+
+
+class _WheelBlocker(QObject):
+    """阻止滚轮误改下拉框/数字框；列表与树仍可用滚轮滚动。"""
+
+    def eventFilter(self, obj, event) -> bool:
+        if (event.type() == QEvent.Type.Wheel
+                and isinstance(obj, (QComboBox, QSpinBox))):
+            return True
+        return super().eventFilter(obj, event)
 
 
 def settings_qss(dark: bool) -> str:
@@ -68,14 +111,6 @@ QLabel#section {{ color:{t['text']}; font-size:{TYPO_HEADLINE_LG[0]}px;
 QLabel#sectionHint {{ color:{t['text_variant']};
   font-size:{TYPO_BODY_SM[0]}px; padding-bottom:{SPACING_SM}px; }}
 QLabel#statusHint {{ color:{t['error']}; font-size:{TYPO_BODY_SM[0]}px; }}
-QTabBar::tab {{ font-size:{TYPO_BODY_SM[0]}px; padding:{SPACING_SM}px {SPACING_MD}px; }}
-/* 底部按钮：去掉系统自带的绿勾 / 红叉图标，统一成无图标文字按钮 */
-QDialogButtonBox QPushButton {{ background:transparent; border:none;
-  color:{t['text']}; padding:{SPACING_SM}px {SPACING_LG}px;
-  min-height:32px; }}
-QDialogButtonBox QPushButton:hover {{ background:{t['chip']};
-  border-radius:{RADIUS_DEFAULT}px; }}
-QDialogButtonBox QPushButton:default {{ font-weight:bold; }}
 /* 表格 / 树：去掉网格线与交替行色，行间用极淡分隔，保持一体感 */
 QTreeWidget, QTableWidget, QListWidget {{ background:transparent;
   border:none; outline:none; }}
@@ -117,12 +152,12 @@ QLabel#policyLockedBadge {{ color:{t['text_variant']};
 
 def apply_settings_palette(widget, dark: bool) -> None:
     """深色主题下 QSS 改不动 QDialog 的底色，必须同步设置调色板。"""
-    t = tokens(dark)
+    t = skin_tokens(dark)
     palette = widget.palette()
-    palette.setColor(QPalette.Window, QColor(t["background"]))
-    palette.setColor(QPalette.WindowText, QColor(t["text"]))
-    palette.setColor(QPalette.Base, QColor(t["surface_lowest"]))
-    palette.setColor(QPalette.Text, QColor(t["text"]))
+    palette.setColor(QPalette.Window, QColor(t["bg"]))
+    palette.setColor(QPalette.WindowText, QColor(t["ink"]))
+    palette.setColor(QPalette.Base, QColor(t["card"]))
+    palette.setColor(QPalette.Text, QColor(t["ink"]))
     widget.setPalette(palette)
 
 
@@ -148,11 +183,7 @@ def format_includes(includes) -> str:
 
 
 class PolicyRuleCard(QFrame):
-    """一条拦截规则：开关 + 简述；整卡 tooltip 给出完整说明。
-
-    一体化面上用 1px 边框与紧凑留白区分条目，不堆叠装饰性卡片；locked 规则
-    的开关禁用并带「固定」标签，状态不只靠颜色传达。
-    """
+    """一条拦截规则：单行开关 + 名称；完整说明只在悬停 tooltip 中显示。"""
 
     selected = Signal(str)
     toggled_rule = Signal(str, bool)
@@ -168,12 +199,12 @@ class PolicyRuleCard(QFrame):
         self.setAccessibleName(f"{label or rule_id}（{self.rule_id}）")
         self.setAccessibleDescription(full_text)
         self.setFocusPolicy(Qt.StrongFocus)
-        self.setMinimumHeight(48)
+        self.setMinimumHeight(34)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(SPACING_SM, SPACING_XS, SPACING_SM, SPACING_XS)
-        outer.setSpacing(2)
+        outer.setContentsMargins(SPACING_SM, 0, SPACING_SM, 0)
+        outer.setSpacing(0)
         row = QHBoxLayout()
         row.setSpacing(SPACING_SM)
         self.toggle = QCheckBox()
@@ -183,7 +214,6 @@ class PolicyRuleCard(QFrame):
         self.toggle.setEnabled(not self.locked)
         self.toggle.setAccessibleName(f"启用{label or rule_id}拦截")
         self.summary = QLabel(str(label or rule_id))
-        self.summary.setObjectName("policySummary")
         row.addWidget(self.toggle)
         row.addWidget(self.summary, 1)
         if self.locked:
@@ -192,10 +222,10 @@ class PolicyRuleCard(QFrame):
             row.addWidget(badge)
         outer.addLayout(row)
 
-        # 简述常驻一行，完整说明仍走 tooltip：不逼用户逐条悬停才能分辨规则。
+        # 说明全文保留在 tooltip；控件仍然存在以兼容既有测试与刷新逻辑。
         self.detail = QLabel(full_text[:40])
         self.detail.setObjectName("policyDetail")
-        self.detail.setIndent(24)
+        self.detail.setVisible(False)
         outer.addWidget(self.detail)
         self.toggle.toggled.connect(self._on_toggle)
 
@@ -250,13 +280,21 @@ class SettingsDialog(QDialog):
         # 按屏幕可用区域自适应：小屏上也要能看见底部的确定 / 取消
         screen = QApplication.primaryScreen()
         area = screen.availableGeometry() if screen is not None else None
-        width = min(960, int(area.width() * 0.86)) if area else 960
-        height = min(720, int(area.height() * 0.82)) if area else 720
-        self.setMinimumSize(600, 460)
-        self.resize(max(600, width), max(460, height))
+        avail_w = area.width() if area is not None else 1024
+        avail_h = area.height() if area is not None else 768
+        min_w = min(680, max(560, avail_w - 40))
+        min_h = min(560, max(440, avail_h - 120))
+        self.setMinimumSize(min_w, min_h)
+        width = min(1040, int(avail_w * 0.9))
+        height = min(980, int(avail_h * 0.9))
+        self.resize(max(min_w, min(width, avail_w - 20)),
+                    max(min_h, min(height, avail_h - 20)))
         self.data = copy.deepcopy(settings.as_dict())
         self._dark = bool(self.data.get("desktop_dark_theme", False))
-        self.setStyleSheet(build_qss(self._dark) + settings_qss(self._dark))
+        self.setObjectName("settingsDialog")
+        self.setStyleSheet(
+            build_qss(self._dark) + settings_qss(self._dark)
+            + build_settings_skin_qss(self._dark))
         apply_settings_palette(self, self._dark)
         self.data.setdefault("intents", [])
         self.data.setdefault("route_prompts", {})
@@ -268,64 +306,223 @@ class SettingsDialog(QDialog):
         self._route_json_error: list[str] = []
 
         root = QVBoxLayout(self)
+        root.setObjectName("settingsRoot")
         root.setContentsMargins(16, 14, 16, 12)
         root.setSpacing(10)
+
+        # 顶部通栏：标题 + 搜索。
+        self.header = SettingsHeader()
+        root.addWidget(self.header)
+
+        body = QHBoxLayout()
+        body.setSpacing(12)
         self.tabs = QTabWidget()
+        self.tabs.setObjectName("settingsTabs")
         self.tabs.setDocumentMode(True)   # 弱化分页边框，整窗像一块连续面板
         # 顺序：外观 → 拦截 → 模板 → 查询方式 → 其他视角 → 搜索 → 模型 → 行为
-        self.look_tab = self._scroll(self._build_look())
+        self.look_tab = self._scroll(self._build_look(), 0)
         self.tabs.addTab(self.look_tab, "外观")
-        self.policy_tab = self._scroll(self._build_policy())
+        self.policy_tab = self._scroll(self._build_policy(), 1)
         self.tabs.addTab(self.policy_tab, "拦截")
-        self.prompts_tab = self._scroll(self._build_prompts())
+        self.prompts_tab = self._scroll(self._build_prompts(), 2)
         self.tabs.addTab(self.prompts_tab, "提示词模板")
-        self.intents_tab = self._scroll(self._build_domains_intents())
+        self.intents_tab = self._scroll(self._build_intents(), 3)
         self.tabs.addTab(self.intents_tab, "查询方式")
-        self.other_tab = self._scroll(self._build_other_views())
+        self.other_tab = self._scroll(self._build_other_views(), 4)
         self.tabs.addTab(self.other_tab, "其他视角")
-        self.search_tab = self._scroll(self._build_search())
+        self.search_tab = self._scroll(self._build_search(), 5)
         self.tabs.addTab(self.search_tab, "搜索")
-        self.model_tab = self._scroll(self._build_model())
+        self.model_tab = self._scroll(self._build_model(), 6)
         self.tabs.addTab(self.model_tab, "模型与图片")
-        self.library_tab = self._scroll(self._build_library())
+        self.library_tab = self._scroll(self._build_library(), 7)
         self.tabs.addTab(self.library_tab, "知识库")
-        self.behavior_tab = self._scroll(self._build_behavior())
+        self.behavior_tab = self._scroll(self._build_behavior(), 8)
         self.tabs.addTab(self.behavior_tab, "行为")
-        root.addWidget(self.tabs, 1)
+        # 页签条由左侧中文目录代替；QTabWidget 与 9 个页签本身原封不动。
+        self.tabs.tabBar().hide()
+
+        self.section_nav = SectionNav()
+        body.addWidget(self.section_nav, 0, Qt.AlignTop)
+        body.addWidget(self.tabs, 1)
+        root.addLayout(body, 1)
+
         # 校验 / 冲突提示固定显示在按钮上方：无论当前在哪个页签都看得见
-        self.status_hint = QLabel("")
+        self.status_hint = StatusLabel("")
         self.status_hint.setObjectName("statusHint")
         self.status_hint.setWordWrap(True)
+        self.status_hint.textChanged.connect(
+            lambda text: self.status_hint.setVisible(bool(text)))
+        self.status_hint.setVisible(False)
         root.addWidget(self.status_hint)
+
+        # 底部操作栏固定在窗口底边，不随内容区被挤出视野
+        footer = QFrame()
+        footer.setObjectName("settingsFooter")
+        footer.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+        footer_layout = QHBoxLayout(footer)
+        footer_layout.setContentsMargins(12, 8, 12, 8)
+        footer_layout.setSpacing(8)
+        footer_layout.addStretch(1)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.Ok | QDialogButtonBox.Cancel | QDialogButtonBox.Apply)
-        buttons.button(QDialogButtonBox.Ok).setText("确定")
-        buttons.button(QDialogButtonBox.Cancel).setText("取消")
-        buttons.button(QDialogButtonBox.Apply).setText("应用")
+        buttons.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        palette = skin_tokens(self._dark)
+        icon_color = palette["ink"]
+        def _icon_button(button, object_name: str, icon_kind: str,
+                         tip: str, icon_color_: str) -> None:
+            button.setText("")
+            button.setObjectName(object_name)
+            button.setIcon(_action_icon(icon_kind, icon_color_))
+            button.setIconSize(QSize(16, 16))
+            button.setFixedSize(36, 32)
+            button.setFlat(True)
+            button.setToolTip(tip)
+            button.setAccessibleName(tip)
+
+        ok_button = buttons.button(QDialogButtonBox.Ok)
+        _icon_button(ok_button, "settingsOk", "save", "保存设置",
+                     palette["ink"])
+        cancel_button = buttons.button(QDialogButtonBox.Cancel)
+        _icon_button(cancel_button, "settingsCancel", "cancel", "取消设置",
+                     icon_color)
+        apply_button = buttons.button(QDialogButtonBox.Apply)
+        _icon_button(apply_button, "settingsApply", "apply", "应用设置",
+                     icon_color)
+        reset_button = buttons.addButton("", QDialogButtonBox.ResetRole)
+        _icon_button(reset_button, "settingsReset", "reset",
+                     "恢复到现有设置", icon_color)
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
-        buttons.button(QDialogButtonBox.Apply).clicked.connect(self._apply)
-        root.addWidget(buttons)
+        apply_button.clicked.connect(self._apply)
+        reset_button.clicked.connect(self._reset_to_current)
+        footer_layout.addWidget(buttons)
+        footer.setMinimumHeight(56)
+        footer.setVisible(True)
+        buttons.setVisible(True)
+        root.addWidget(footer)
+
+        self.section_nav.currentRowChanged.connect(self.tabs.setCurrentIndex)
+        self.tabs.currentChanged.connect(self._sync_nav)
+        self.header.searchChanged.connect(self._jump_to_setting)
+        self._wheel_blocker = _WheelBlocker(self)
+        for widget_type in (QComboBox, QSpinBox):
+            for widget in self.findChildren(widget_type):
+                widget.installEventFilter(self._wheel_blocker)
+        self._build_search_index()
         self._sync()
 
     # -- 外观 --------------------------------------------------------------
-    def _scroll(self, page: QWidget) -> QScrollArea:
-        """把页签内容放进滚动区：窗口再小也能滚到每个控件。"""
-        area = QScrollArea()
+    def _scroll(self, page: QWidget, index: int) -> SettingsScrollArea:
+        """带分区标题的页签宿主，内容过长时只在内容区纵向滚动。"""
+        area = SettingsScrollArea()
         area.setWidgetResizable(True)
         area.setFrameShape(QFrame.NoFrame)
         # 滚动区默认会用 palette().base()（白）盖住页签，深色主题下更明显；
         # 让 viewport 与页面透明，露出窗口自身底色，避免出现白块。
         area.viewport().setAutoFillBackground(False)
+        area.viewport().setObjectName("settingsViewport")
         page.setAutoFillBackground(False)
         area.setStyleSheet(QSS_SCROLL_AREA)
         page_layout = page.layout()
         if page_layout is not None:          # 所有页签统一留白与行距
-            page_layout.setContentsMargins(14, 12, 14, 12)
-            page_layout.setSpacing(10)
-        area.setWidget(page)
+            page_layout.setContentsMargins(8, 6, 8, 6)
+            page_layout.setSpacing(6)
+        # 标签左对齐，控件沿同一条基线排列
+        for form in page.findChildren(QFormLayout):
+            form.setLabelAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+            form.setHorizontalSpacing(14)
+            form.setVerticalSpacing(6)
+        # 说明性文字全部收进 tooltip，界面只保留可操作项。
+        for label in page.findChildren(QLabel):
+            if label.objectName() == "sectionHint":
+                label.setVisible(False)
+        title, description = SECTIONS[index]
+        header = SectionHeaderCard(title, description)
+        area.set_page(page, header)
         return area
+
+    def _version_text(self) -> str:
+        return f"意图 v{self.data.get('intents_version', 5)}"
+
+    def _sync_nav(self, index: int | None = None) -> None:
+        """目录高亮与数量胶囊跟随当前页签和草稿变化。"""
+        current = self.tabs.currentIndex() if index is None else int(index)
+        self.section_nav.set_active(current)
+        self.section_nav.refresh_badges(build_section_badges(self.data))
+        self.header.version.setText(self._version_text())
+
+    @staticmethod
+    def _focus_target(widget) -> QWidget:
+        """搜索命中标签时，尽量定位到同一行可编辑的控件。"""
+        focusable = (
+            QLineEdit, QComboBox, QSpinBox, QPlainTextEdit, QKeySequenceEdit,
+            QCheckBox, QRadioButton, QPushButton, QTableWidget, QTreeWidget,
+            QListWidget,
+        )
+        if isinstance(widget, focusable) and widget.focusPolicy() != Qt.NoFocus:
+            return widget
+        parent = widget.parentWidget()
+        layout = parent.layout() if parent is not None else None
+        if layout is not None:
+            for index in range(layout.count()):
+                item = layout.itemAt(index)
+                if item.widget() is widget:
+                    for next_index in range(index + 1, layout.count()):
+                        candidate = layout.itemAt(next_index).widget()
+                        if (isinstance(candidate, focusable)
+                                and candidate.isEnabled()):
+                            return candidate
+                    break
+        return widget
+
+    def _build_search_index(self) -> None:
+        """建立中文标签 → 页签/控件的索引，仅用于定位，不改动任何配置。"""
+        self._search_entries: list[tuple[str, int, QWidget]] = []
+        seen: set[tuple[int, int]] = set()
+        for page_index in range(self.tabs.count()):
+            page = self.tabs.widget(page_index)
+            for widget in page.findChildren(QWidget):
+                text = ""
+                if hasattr(widget, "text"):
+                    try:
+                        text = str(widget.text()).strip()
+                    except (TypeError, ValueError):
+                        text = ""
+                if not text and isinstance(widget, (QTableWidget, QTreeWidget)):
+                    headers = []
+                    for column in range(widget.columnCount()):
+                        if isinstance(widget, QTableWidget):
+                            header = widget.horizontalHeaderItem(column)
+                            label = header.text() if header is not None else ""
+                        else:
+                            header = widget.headerItem()
+                            label = header.text(column) if header is not None else ""
+                        if label:
+                            headers.append(label)
+                    text = " ".join(headers)
+                if not text or len(text) > 40:
+                    continue
+                key = (page_index, id(widget))
+                if key in seen:
+                    continue
+                seen.add(key)
+                self._search_entries.append(
+                    (text, page_index, self._focus_target(widget)))
+
+    def _jump_to_setting(self, text: str) -> None:
+        query = (text or "").strip().lower()
+        if not query:
+            return
+        for keyword, page_index, target in getattr(self, "_search_entries", []):
+            if query in keyword.lower():
+                self.tabs.setCurrentIndex(page_index)
+                if target is not None:
+                    target.setFocus()
+                    QToolTip.showText(
+                        target.mapToGlobal(QPoint(0, min(target.height(), 32))),
+                        f"已定位：{keyword}")
+                return
 
     @staticmethod
     def _section_title(text: str) -> QLabel:
@@ -357,33 +554,41 @@ class SettingsDialog(QDialog):
         form.addRow(hint)
         return w
 
-    # -- 领域与意图 --------------------------------------------------------
-    def _build_domains_intents(self) -> QWidget:
+    # -- 查询方式（按提示词模板分组）--------------------------------------
+    def _build_intents(self) -> QWidget:
         w = QWidget()
         layout = QVBoxLayout(w)
         layout.setSpacing(8)
 
         # 顶部：类别总开关，数量 = 提示词模板数量，随模板增删自动变化
-        layout.addWidget(QLabel("类别总开关（勾选启用模板，增删自动同步）："))
+        switches_title = QLabel("类别总开关")
+        switches_title.setObjectName("settingsGroupTitle")
+        layout.addWidget(switches_title)
         self.switch_grid = QGridLayout()
         self.switch_grid.setSpacing(6)
         self.domain_checks: dict[str, QCheckBox] = {}
         self._rebuild_switches()
         layout.addLayout(self.switch_grid)
 
-        body = QHBoxLayout()
-        body.setSpacing(10)
+        body = QVBoxLayout()
+        body.setSpacing(6)
 
-        # 左：领域 → 意图 树
+        # 上：提示词模板 → 查询方式 树
         left = QVBoxLayout()
-        left.addWidget(QLabel("查询方式（按模板分组，勾选启用）"))
+        left.setContentsMargins(0, 0, 0, 0)
+        left.setSpacing(8)
+        list_title = QLabel("查询方式")
+        list_title.setObjectName("settingsGroupTitle")
+        left.addWidget(list_title)
         self.prompt_tree = QTreeWidget()
         self.prompt_tree.setHeaderLabels(["查询方式 / 提示词", "模板"])
         self.prompt_tree.setColumnWidth(0, 320)
+        self.prompt_tree.setMinimumHeight(180)
         self.prompt_tree.currentItemChanged.connect(self._on_tree_selection)
         self.prompt_tree.itemChanged.connect(self._on_tree_item_changed)
         left.addWidget(self.prompt_tree, 1)
         button_row = QHBoxLayout()
+        button_row.setContentsMargins(0, 4, 0, 0)
         self.add_intent_button = QPushButton("＋ 在当前模板下新增")
         self.add_intent_button.clicked.connect(self._add_intent)
         button_row.addWidget(self.add_intent_button)
@@ -391,9 +596,12 @@ class SettingsDialog(QDialog):
         self.del_intent_button.clicked.connect(self._delete_intent)
         button_row.addWidget(self.del_intent_button)
         left.addLayout(button_row)
-        body.addLayout(left, 5)
+        left_widget = QWidget()
+        left_widget.setLayout(left)
+        left_widget.setMinimumHeight(280)
+        body.addWidget(left_widget, 1)
 
-        # 右：选中意图的编辑区
+        # 下：选中意图的编辑区
         form = QFormLayout()
         self.intent_enabled = QCheckBox("启用该查询方式")
         self.intent_enabled.toggled.connect(self._flush_intent)
@@ -410,11 +618,6 @@ class SettingsDialog(QDialog):
         self.intent_route_combo.currentIndexChanged.connect(
             self._sync_followup_visibility)
         form.addRow("主路由（提示词来源）", self.intent_route_combo)
-        self.intent_domain_combo = QComboBox()
-        for did, label in DOMAIN_ORDER:
-            self.intent_domain_combo.addItem(label, did)
-        self.intent_domain_combo.currentIndexChanged.connect(self._flush_intent)
-        form.addRow("所属领域", self.intent_domain_combo)
         self.intent_order_spin = QSpinBox()
         self.intent_order_spin.setRange(1, 999)
         self.intent_order_spin.valueChanged.connect(self._flush_intent)
@@ -447,21 +650,26 @@ class SettingsDialog(QDialog):
         self.legacy_hint.setObjectName("sectionHint")
         self.legacy_hint.setWordWrap(True)
         form.addRow(self.legacy_hint)
-        body.addLayout(form, 4)
+        form.setSpacing(2)
+        editor_box = QVBoxLayout()
+        editor_box.setContentsMargins(0, 0, 0, 0)
+        editor_box.setSpacing(2)
+        editor_title = QLabel("编辑查询方式")
+        editor_title.setObjectName("settingsGroupTitle")
+        editor_box.addWidget(editor_title)
+        editor_box.addLayout(form)
+        right_widget = QWidget()
+        right_widget.setLayout(editor_box)
+        body.addWidget(right_widget, 3)
+        self.intent_prompt.setMinimumHeight(90)
 
         layout.addLayout(body, 1)
         return w
 
-    # -- 领域树 ------------------------------------------------------------
+    # -- 模板 / 查询方式树 --------------------------------------------------
     def _intent_by_id(self, intent_id: str) -> dict | None:
         return next((i for i in self.data["intents"]
                      if i.get("id") == intent_id), None)
-
-    def _domain_label(self, domain_id: str) -> str:
-        pack = (self.data.get("routes") or {}).get(domain_id)
-        if pack:
-            return str(pack.get("label") or domain_id)
-        return dict(DOMAIN_ORDER).get(domain_id, domain_id)
 
     @property
     def intent_total(self) -> int:
@@ -482,7 +690,7 @@ class SettingsDialog(QDialog):
                              key=lambda x: int(x.get("order", 100)))
             top = QTreeWidgetItem(self.prompt_tree,
                                   [f"{label}（{len(intents)}）", label])
-            top.setData(0, Qt.UserRole, ("domain", route_id))
+            top.setData(0, Qt.UserRole, ("route", route_id))
             for item in intents:
                 enabled = bool(item.get("enabled", True))
                 source = intent_prompt_source(item)
@@ -511,7 +719,7 @@ class SettingsDialog(QDialog):
         kind, value = current.data(0, Qt.UserRole)
         if kind == "intent":
             self._load_intent(str(value))
-        elif kind == "domain":
+        elif kind == "route":
             self._current_intent_id = ""
             self._set_editor_enabled(False)
 
@@ -528,7 +736,7 @@ class SettingsDialog(QDialog):
     def _set_editor_enabled(self, enabled: bool) -> None:
         for widget in (self.intent_enabled, self.intent_label_edit,
                        self.intent_hint_edit, self.intent_route_combo,
-                       self.intent_domain_combo, self.intent_order_spin,
+                       self.intent_order_spin,
                        self.intent_includes_edit, self.intent_format_combo,
                        self.intent_prompt):
             widget.setEnabled(enabled)
@@ -541,14 +749,11 @@ class SettingsDialog(QDialog):
         self.intent_enabled.setChecked(bool(data.get("enabled", True)))
         self.intent_label_edit.setText(str(data.get("label", "")))
         self.intent_hint_edit.setText(str(data.get("hint", "")))
-        self._fill_intent_routes(
-            image_only="image" in (data.get("domains") or ()))
+        self._fill_intent_routes(image_only=_is_image_intent(
+            data, self.data.get("routes") or {}))
         index = self.intent_route_combo.findData(
             str(data.get("primary_route") or "通用解析"))
         self.intent_route_combo.setCurrentIndex(max(0, index))
-        domains = data.get("domains") or ["*"]
-        index = self.intent_domain_combo.findData(domains[0])
-        self.intent_domain_combo.setCurrentIndex(max(0, index))
         self.intent_order_spin.setValue(int(data.get("order", 100)))
         self.intent_includes_edit.setText(format_includes(data.get("includes")))
         self.intent_format_combo.setCurrentText(str(data.get("default_format", "static")))
@@ -574,7 +779,6 @@ class SettingsDialog(QDialog):
         data["label"] = self.intent_label_edit.text().strip() or data["id"]
         data["hint"] = self.intent_hint_edit.text().strip()
         data["primary_route"] = self.intent_route_combo.currentData() or None
-        data["domains"] = [self.intent_domain_combo.currentData() or "*"]
         data["order"] = self.intent_order_spin.value()
         data["includes"] = parse_includes(self.intent_includes_edit.text())
         default_format = self.intent_format_combo.currentText()
@@ -635,7 +839,9 @@ class SettingsDialog(QDialog):
 
     def _route_accepts_followup(self, route_id: str) -> bool:
         """该模板下有没有可承接二次查询的启用方式（图片方式不算）。"""
-        return any(i.get("enabled", True) and "image" not in (i.get("domains") or [])
+        routes = self.data.get("routes") or {}
+        return any(i.get("enabled", True)
+                   and not _is_image_intent(i, routes)
                    and i.get("primary_route") == route_id
                    for i in self.data.get("intents", []))
 
@@ -682,7 +888,7 @@ class SettingsDialog(QDialog):
                     "不再让分类器判断。")
         self.intent_followup_hint.setText(text)
 
-    def _current_domain_id(self) -> str:
+    def _current_route_id(self) -> str:
         item = self.prompt_tree.currentItem()
         if item is None:
             return "*"
@@ -692,16 +898,12 @@ class SettingsDialog(QDialog):
             if parent is not None:
                 _, pvalue = parent.data(0, Qt.UserRole)
                 return str(pvalue)
-        elif kind == "domain":
+        elif kind == "route":
             return str(value)
         return "*"
 
     def _add_intent(self) -> None:
-        route_id = self._current_domain_id()
-        # 领域沿用同模板已有查询方式，避免新增项落到不相关的领域
-        sibling_domains = next(
-            (i.get("domains") for i in self.data["intents"]
-             if i.get("primary_route") == route_id and i.get("domains")), None)
+        route_id = self._current_route_id()
         index = 1
         ids = {i.get("id") for i in self.data["intents"]}
         while f"custom.{index}" in ids:
@@ -710,7 +912,6 @@ class SettingsDialog(QDialog):
             "id": f"custom.{index}",
             "label": f"自定义查询 {index}",
             "hint": "",
-            "domains": list(sibling_domains or ["*"]),
             "modalities": ["text", "image", "mixed"],
             "applicable": None, "primary_route": route_id,
             "prompt_override": "请解释这段内容，严格按 JSON 输出，至少包含 title 与 answer。",
@@ -845,7 +1046,8 @@ class SettingsDialog(QDialog):
         return [(i["id"], str(i.get("label") or i["id"]))
                 for i in sorted(self.data.get("intents", []),
                                 key=lambda i: i.get("order", 0))
-                if "image" in (i.get("domains") or []) and i.get("enabled", True)]
+                if _is_image_intent(i, self.data.get("routes") or {})
+                and i.get("enabled", True)]
 
     def _rebuild_route_combo(self, select: str | None = None) -> None:
         """按「文本模板 / 图片模板」分组重建下拉；组标题不可选。"""
@@ -1051,7 +1253,7 @@ class SettingsDialog(QDialog):
             cb.setToolTip(f"提示词模板：{label}")
         for i in range(self.prompt_tree.topLevelItemCount()):
             top = self.prompt_tree.topLevelItem(i)
-            if top.data(0, Qt.UserRole) == ("domain", route_id):
+            if top.data(0, Qt.UserRole) == ("route", route_id):
                 top.setText(0, f"{label}（{top.childCount()}）")
                 top.setText(1, label)
                 break
@@ -1159,7 +1361,7 @@ class SettingsDialog(QDialog):
         if used:
             self.legacy_hint.setText(
                 f"模板 {route_id} 被引用（{', '.join(used[:5])}…），"
-                "请先在「领域与意图」里改这些条目的主路由。")
+                "请先在「查询方式」里改这些条目的主路由。")
             return
         self.data.get("routes", {}).pop(route_id, None)
         self.data.get("route_prompts", {}).pop(route_id, None)
@@ -1192,12 +1394,13 @@ class SettingsDialog(QDialog):
         row.addWidget(self.del_view_button)
         layout.addLayout(row)
 
-        body = QHBoxLayout()
-        body.setSpacing(10)
+        body = QVBoxLayout()
+        body.setSpacing(6)
         self.other_view_list = QListWidget()
+        self.other_view_list.setMinimumHeight(100)
         self.other_view_list.currentRowChanged.connect(self._load_other_view)
         self.other_view_list.itemChanged.connect(self._on_other_view_toggled)
-        body.addWidget(self.other_view_list, 2)
+        body.addWidget(self.other_view_list, 1)
 
         form = QFormLayout()
         self.other_label_edit = QLineEdit()
@@ -1206,21 +1409,16 @@ class SettingsDialog(QDialog):
         self.other_hint_edit = QLineEdit()
         self.other_hint_edit.textChanged.connect(self._flush_other_view)
         form.addRow("说明", self.other_hint_edit)
-        self.other_domains_edit = QLineEdit()
-        self.other_domains_edit.setPlaceholderText(
-            "留空 = 所有类别；可填 zh, en, math")
-        self.other_domains_edit.textChanged.connect(self._flush_other_view)
-        form.addRow("适用领域", self.other_domains_edit)
         self.other_prompt_edit = QPlainTextEdit()
         self.other_prompt_edit.setPlaceholderText(
             "这个视角的提示词；要求返回 JSON。")
         self.other_prompt_edit.textChanged.connect(self._flush_other_view)
         form.addRow("提示词", self.other_prompt_edit)
-        self.other_view_hint = QLabel("")
-        self.other_view_hint.setObjectName("sectionHint")
-        self.other_view_hint.setWordWrap(True)
-        form.addRow(self.other_view_hint)
-        body.addLayout(form, 3)
+        form.setSpacing(4)
+        right_widget = QWidget()
+        right_widget.setLayout(form)
+        body.addWidget(right_widget, 3)
+        self.other_prompt_edit.setMinimumHeight(120)
         layout.addLayout(body, 1)
 
         self._reload_other_views()
@@ -1254,20 +1452,16 @@ class SettingsDialog(QDialog):
         views = self._other_items()
         view = views[row] if 0 <= row < len(views) else None
         widgets = (self.other_label_edit, self.other_hint_edit,
-                   self.other_domains_edit, self.other_prompt_edit)
+                   self.other_prompt_edit)
         for widget in widgets:
             widget.blockSignals(True)
         if view is None:
-            for widget in widgets[:3]:
+            for widget in widgets:
                 widget.clear()
-            self.other_prompt_edit.clear()
-            self.other_view_hint.setText("未选择视角")
         else:
             self.other_label_edit.setText(str(view.get("label") or ""))
             self.other_hint_edit.setText(str(view.get("hint") or ""))
-            self.other_domains_edit.setText(", ".join(view.get("domains") or ()))
             self.other_prompt_edit.setPlainText(str(view.get("prompt") or ""))
-            self.other_view_hint.setText(f"ID：{view.get('id') or '(未命名)'}")
         for widget in widgets:
             widget.blockSignals(False)
 
@@ -1279,8 +1473,6 @@ class SettingsDialog(QDialog):
         view = views[row]
         view["label"] = self.other_label_edit.text().strip()
         view["hint"] = self.other_hint_edit.text().strip()
-        view["domains"] = [x.strip() for x in
-                           self.other_domains_edit.text().split(",") if x.strip()]
         view["prompt"] = self.other_prompt_edit.toPlainText()
         item = self.other_view_list.item(row)
         if item is not None:
@@ -1300,7 +1492,7 @@ class SettingsDialog(QDialog):
             index += 1
         views.append({
             "id": f"custom{index}", "label": f"自定义视角 {index}",
-            "hint": "", "domains": [], "order": 100 + index, "enabled": True,
+            "hint": "", "order": 100 + index, "enabled": True,
             "prompt": "请从用户指定的角度解释输入内容。严格按 JSON 输出，"
                       "至少包含 title 与 answer。",
         })
@@ -1329,11 +1521,11 @@ class SettingsDialog(QDialog):
                 else "decision_model_config"
             return self.data.setdefault(section, {})
 
-        for key, label in (("main_model_api_url", "主模型 API URL（文字与图片共用）"),
-                           ("main_model_key", "主模型 API Key"),
+        for key, label in (("main_model_api_url", "主模型接口地址（文字与图片共用）"),
+                           ("main_model_key", "主模型密钥"),
                            ("main_model_name", "主模型名称"),
-                           ("decision_model_api_url", "决策模型 API URL"),
-                           ("decision_model_key", "决策模型 API Key"),
+                           ("decision_model_api_url", "决策模型接口地址"),
+                           ("decision_model_key", "决策模型密钥"),
                            ("decision_model_name", "决策模型名称")):
             section = _config_for(key)
             value = str(section.get(key, "") or "")
@@ -1394,7 +1586,8 @@ class SettingsDialog(QDialog):
         self.max_tokens_spin.setValue(int(self.data.get("desktop_max_tokens", 2048)))
         self.max_tokens_spin.valueChanged.connect(
             lambda v: self.data.__setitem__("desktop_max_tokens", int(v)))
-        form.addRow("上下文长度 max_tokens", self.max_tokens_spin)
+        self.max_tokens_spin.setToolTip("对应配置键：max_tokens")
+        form.addRow("上下文长度", self.max_tokens_spin)
         form.addRow(self._note(
             "地址、密钥、模型名称任一项留空，就不会发送网络请求，只显示本地预览。"
             "上下文长度限制单次回答的长短。剪贴板图片超过设定大小时只保留在剪贴板，"
@@ -1733,7 +1926,6 @@ class SettingsDialog(QDialog):
         self._reload_provider_table()
         self.status_hint.setText("")
 
-    # -- 行为 --------------------------------------------------------------
     # -- 知识库 ------------------------------------------------------------
     def _library_root(self) -> Path:
         """与运行时一致：填了自定义目录就用它，否则 XDG 数据目录。"""
@@ -1856,11 +2048,10 @@ class SettingsDialog(QDialog):
 
         self.library_actual = QLabel("")
         self.library_actual.setWordWrap(True)
-        self.library_actual.setObjectName("count")
+        self.library_actual.setVisible(False)
         layout.addWidget(self.library_actual)
 
         head = QHBoxLayout()
-        head.addWidget(QLabel("现有分类"))
         head.addStretch(1)
         self.library_refresh = QPushButton("刷新")
         self.library_refresh.clicked.connect(self._reload_library_folders)
@@ -1960,7 +2151,7 @@ class SettingsDialog(QDialog):
                 widget.deleteLater()
         self.domain_checks.clear()
         routes = self.data.get("routes", {})
-        columns = max(3, min(5, self.width() // 170))
+        columns = max(3, min(6, self.width() // 150))
         for index, (rid, pack) in enumerate(routes.items()):
             label = str(pack.get("label") or rid)
             cb = QCheckBox(label)
@@ -1971,7 +2162,6 @@ class SettingsDialog(QDialog):
                     "enabled", bool(v)))
             self.domain_checks[rid] = cb
             self.switch_grid.addWidget(cb, index // columns, index % columns)
-        self._reload_other_views()
 
     # -- 事务 --------------------------------------------------------------
     def _sync(self) -> None:
@@ -1997,6 +2187,40 @@ class SettingsDialog(QDialog):
         self._reload_tree()
         self.select_first_intent()
         self._load_route_prompt(self.route_combo.currentIndex())
+        self._sync_nav()
+
+    def _reset_to_current(self) -> None:
+        """放弃草稿，恢复到磁盘上当前已保存的设置。"""
+        try:
+            current = load_config().as_dict()
+        except Exception as exc:            # noqa: BLE001 - 配置损坏不能拖垮窗口
+            self.status_hint.setText(f"⚠ 读取当前设置失败：{exc}")
+            return
+
+        self.data = copy.deepcopy(current)
+        for key in ("intents", "route_prompts", "decision_model_categories"):
+            self.data.setdefault(key, [] if key == "intents" else {})
+        self._current_intent_id = ""
+        self._current_policy_id = ""
+        self._route_json_error = []
+        self._decision_model_json_user_edited = False
+        self._last_deleted_policy = None
+        self.policy_undo_button.setVisible(False)
+
+        self.decision_model_json_edit.blockSignals(True)
+        self.decision_model_json_edit.setPlainText(json.dumps(
+            self._flat_decision_json(self.data), ensure_ascii=False, indent=2))
+        self.decision_model_json_edit.blockSignals(False)
+
+        hotkeys = dict(DEFAULT_HOTKEYS)
+        hotkeys.update(self.data.get("hotkeys") or {})
+        for action, edit in self.hotkey_edits.items():
+            edit.setKeySequence(QKeySequence(str(hotkeys.get(action, ""))))
+
+        self._populate_policy_table()
+        self._reload_provider_table()
+        self._sync()
+        self.status_hint.setText("已恢复到当前已保存的设置。")
 
     def _apply(self) -> bool:
         hotkeys, conflict = self._collect_hotkeys()
@@ -2010,8 +2234,7 @@ class SettingsDialog(QDialog):
         self.data["hotkeys"] = hotkeys
         if not self._apply_pending_json_edits():
             return False
-        # 图片提示词的唯一编辑入口在「其他视角」页（写入 route_prompts），
-        # desktop_vision_prompt 仅作模板为空时的兜底，不再由设置页覆盖。
+        # desktop_vision_prompt 仅作图片模板为空时的兜底，不由设置页覆盖。
         errors = validate(Settings(self.data))
         if errors:
             message = "配置校验失败：" + "；".join(e.message for e in errors[:3])
@@ -2020,8 +2243,11 @@ class SettingsDialog(QDialog):
             return False
         save_config(self.data)
         self._dark = self.dark_check.isChecked()
-        self.setStyleSheet(build_qss(self._dark) + settings_qss(self._dark))
+        self.setStyleSheet(
+            build_qss(self._dark) + settings_qss(self._dark)
+            + build_settings_skin_qss(self._dark))
         apply_settings_palette(self, self._dark)
+        self._sync_nav()
         self.status_hint.setText("")
         self.applied.emit(copy.deepcopy(self.data))
         return True

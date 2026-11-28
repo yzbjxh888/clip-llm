@@ -89,9 +89,14 @@ class TestImageMenu(unittest.TestCase):
         self.assertFalse(any(i.startswith("image.") for i in ids), ids)
 
     def test_image_envelope_level_is_high(self):
-        _, suggestion, _ = self._menu()
+        _, suggestion, menu = self._menu()
         self.assertEqual(suggestion.level, "HIGH")
-        self.assertEqual(suggestion.top_domain, "image")
+        # v21: 图片信封的类别来自图片路由，而不是旧的 image 领域标签
+        self.assertEqual(menu.category, "图片识别")
+        cls = suggestion.classification
+        self.assertIsNotNone(cls)
+        assert cls is not None
+        self.assertEqual(cls.category, "图片识别")
 
 
 class TestImageIntentShape(unittest.TestCase):
@@ -99,8 +104,12 @@ class TestImageIntentShape(unittest.TestCase):
 
     def test_four_intents_share_one_route(self):
         settings = load_defaults()
+        # v21: 按主路由 + 空领域标签双重条件挑图片方式，二者都要断言
         intents = [i for i in settings.intents
-                   if "image" in i.domains and i.enabled]
+                   if i.enabled and i.primary_route == "图片识别"
+                   and i.domains == ()]
+        self.assertTrue(all(i.primary_route == "图片识别" for i in intents))
+        self.assertTrue(all(i.domains == () for i in intents))
         self.assertEqual({i.id for i in intents}, set(IMAGE_INTENTS))
         self.assertEqual([i.id for i in sorted(intents, key=lambda i: i.order)],
                          list(IMAGE_INTENTS))
@@ -159,7 +168,12 @@ class TestFollowupDrivenAutoSubmit(unittest.TestCase):
                 self.assertIsNotNone(menu.default_intent, text)
                 picked = auto_followup_intent(menu, settings)
                 self.assertIsNotNone(picked, text)
-                self.assertNotIn("image", settings.intent(picked).domains)
+                # ticket 34: OCR 回流只能落到文本模板，不能复用图片方式
+                chosen = settings.intent(picked)
+                self.assertIsNotNone(chosen, text)
+                assert chosen is not None
+                self.assertEqual(chosen.domains, ())
+                self.assertNotEqual(chosen.primary_route, "图片识别")
 
     def test_pure_image_menu_does_not_auto_followup(self):
         """图片菜单的默认项仍是图片方式，不能拿它自动再发一次视觉请求。"""

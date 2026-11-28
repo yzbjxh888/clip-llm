@@ -18,6 +18,7 @@ from clipllm02 import (  # noqa: E402
     InputEnvelope, build_menu, load_defaults, preflight, suggest,
 )
 from clipllm02.studio.config import CONFIG_VERSION, load_config  # noqa: E402
+from clipllm02.studio.query_tab import QueryTab  # noqa: E402
 from clipllm02.prompts import compose_prompt  # noqa: E402
 from clipllm02.serve import ClipboardReader  # noqa: E402
 
@@ -77,11 +78,21 @@ class Issue3DomainSpecificIntents(unittest.TestCase):
 
 
 class Issue5AutomaticWithOptions(unittest.TestCase):
-    def test_low_level_auto_menu_keeps_domain_options(self):
-        _, _, _, _, menu = make_context("12345")
-        self.assertEqual(menu.level, "LOW")
+    def test_low_level_auto_menu_keeps_category_options(self):
+        settings, env, policy, s, menu = make_context("   ")
+        self.assertEqual(s.level, "LOW")           # 无分类结果 = LOW
+        self.assertIsNone(s.classification)
         self.assertTrue(menu.recommended)
-        self.assertGreater(len(menu.domain_chips), 1)
+        self.assertIsNotNone(menu.default_intent)
+        self.assertEqual(menu.domain_chips, ())
+        # 无初判结果时下拉由全部启用类别补齐，仍然可以切换类别
+        tab = QueryTab(settings)
+        tab.set_context(env, policy, s, menu)
+        chip_ids = set(tab._chip_ids)
+        enabled_routes = {rid for rid, pack in settings.routes.items()
+                          if pack.get("enabled", True)}
+        self.assertGreater(len(chip_ids), 1)
+        self.assertTrue(chip_ids.issubset(enabled_routes))
         self.assertTrue(menu.free_input["enabled"])
 
 

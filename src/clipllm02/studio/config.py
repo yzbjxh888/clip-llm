@@ -14,11 +14,12 @@ from pathlib import Path
 
 from ..settings import (Settings, load_defaults, load_settings,
                         mark_decision_model_source_routes,
+                        migrate_drop_domains,
                         migrate_legacy_route_ids, migrate_model_config,
                         restore_derived_route_templates,
                         restore_factory_route_templates)
 
-CONFIG_VERSION = 13
+CONFIG_VERSION = 14
 DEFAULT_DESKTOP_DUP_TTL = 1
 # 历次出厂搜索源的 id。老配置里若只有这些（说明用户没自定义过），升级时
 # 直接换成最新出厂值；含 custom.* 等自定义项则原样保留。
@@ -90,7 +91,7 @@ def _merge_intents(factory: dict, user: dict) -> list[dict]:
     """按 id 合并：结构取出厂，用户改过的字段一律保留，自定义项不丢。
 
     旧实现只保留 6 个字段，且完全丢弃 user 独有的 ``custom.*`` 意图；
-    升级一次就会静默删掉用户新建的查询方式和 hint/domains/主路由等修改。
+    升级一次就会静默删掉用户新建的查询方式和 hint/主路由等修改。
     """
     old = {i.get("id"): i for i in (user.get("intents") or [])
            if isinstance(i, dict)}
@@ -155,14 +156,16 @@ def load_config() -> Settings:
     # v9 票据 25：被污染（空/占位）的出厂模板各归各位回填，随版本迁移写盘。
     # v10 票据 26：新增（B 派生）路由的通用 fields/sections/prompt 补齐，随版本迁移写盘。
     # v11 票据 27：所有受 B 约束的路由补独立标记 source_from_decision_model（11→12）。
+    domains_migrated = migrate_drop_domains(user)
     ids_migrated = migrate_legacy_route_ids(user)
     model_migrated = migrate_model_config(user)
     templates_restored = restore_factory_route_templates(user)
     derived_templates_restored = restore_derived_route_templates(user)
     model_sources_marked = mark_decision_model_source_routes(user)
     changed = (user.get("config_version") != CONFIG_VERSION
-               or ids_migrated or model_migrated or templates_restored
-               or derived_templates_restored or model_sources_marked)
+               or domains_migrated or ids_migrated or model_migrated
+               or templates_restored or derived_templates_restored
+               or model_sources_marked)
     # 版本已是最新但缺键的旧配置也必须补齐默认；此前 setdefault 被关在
     # `if changed` 里，导致去重时间回退到 settings_from_data 的旧默认值。
     for key in ("desktop_vision_prompt", "desktop_font_size",
@@ -191,11 +194,7 @@ def load_config() -> Settings:
     # 旧配置里存的是上一版出厂值；只在这些值等于旧默认时同步新默认，
     # 且每次加载都检查（版本号可能已被上一版升级过）。
     menu = user.setdefault("menu", {})
-    factory_menu = factory.get("menu", {})
     migrated = False
-    if menu.get("other_per_domain") == 2:
-        menu["other_per_domain"] = factory_menu.get("other_per_domain", 3)
-        migrated = True
     if user.get("desktop_dup_ttl") == 300:      # 旧默认 300s → 1s 防抖
         user["desktop_dup_ttl"] = DEFAULT_DESKTOP_DUP_TTL
         migrated = True

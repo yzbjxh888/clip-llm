@@ -1,9 +1,20 @@
+import os
 import unittest
 
-from clipllm02 import (
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
+from clipllm02 import (  # noqa: E402
     InputEnvelope, Preferences, build_menu, load_defaults, load_settings,
     preflight, sha256_text, suggest,
 )
+from clipllm02.studio.query_tab import QueryTab  # noqa: E402
+
+
+def setUpModule():
+    global _APP
+    _APP = QApplication.instance() or QApplication([])
 
 
 def make_menu(text, settings, prefs=None):
@@ -29,30 +40,60 @@ class TestDefaultIntent(unittest.TestCase):
                               [o.intent.id for o in menu.recommended])
 
 
-class TestDomainResolver(unittest.TestCase):
+class TestCategoryResolver(unittest.TestCase):
     def setUp(self):
         self.settings = load_defaults()
 
-    def test_nacl_is_mixed(self):
-        s, _ = make_menu("NaCl", self.settings)
-        self.assertEqual(s.level, "MIXED")
-        self.assertEqual({c.id for c in s.domain_candidates}, {"chem", "en"})
-
-    def test_emc2_is_mixed_math_physics(self):
-        s, _ = make_menu("E=mc²", self.settings)
-        self.assertEqual(s.level, "MIXED")
-        self.assertEqual({c.id for c in s.domain_candidates}, {"math", "physics"})
-
-    def test_phrase_is_high(self):
-        s, _ = make_menu("break the ice", self.settings)
+    def test_nacl_is_chem_and_latin_word(self):
+        s, menu = make_menu("NaCl", self.settings)
         self.assertEqual(s.level, "HIGH")
-        self.assertEqual(s.top_domain, "en")
+        cls = s.classification
+        self.assertIsNotNone(cls)
+        self.assertEqual(cls.category, "化学物质")
+        self.assertEqual(s.suggested_route, cls.category)
+        self.assertEqual(menu.category, "化学物质")
+        # 旧 domain_candidates={chem,en}：主类别占首枚 chip，字母词线索留在候选里
+        self.assertIn("化学物质", {c.id for c in menu.category_chips})
+        self.assertIn("英语单词", {c.id for c in cls.candidates})
 
-    def test_undetermined_is_low(self):
-        s, menu = make_menu("12345", self.settings)
+    def test_emc2_is_math_and_physics(self):
+        s, menu = make_menu("E=mc²", self.settings)
+        self.assertEqual(s.level, "HIGH")
+        cls = s.classification
+        self.assertIsNotNone(cls)
+        self.assertEqual(cls.category, "LaTeX 公式")
+        self.assertEqual(s.suggested_route, cls.category)
+        # 旧 {math, physics}：同一公式类别下推荐项要跨数学与物理两种方式
+        picked = {o.intent.id for o in menu.recommended}
+        self.assertTrue(any(i.startswith("math.") for i in picked), picked)
+        self.assertTrue(any(i.startswith("physics.") for i in picked), picked)
+
+    def test_phrase_category_is_high(self):
+        s, menu = make_menu("break the ice", self.settings)
+        self.assertEqual(s.level, "HIGH")
+        self.assertEqual(s.classification.category, "英语短语")
+        self.assertEqual(s.suggested_route, "英语短语")
+        self.assertEqual(menu.category, "英语短语")
+        self.assertIn("英语短语", {c.id for c in menu.category_chips})
+
+    def test_no_classification_is_low_with_category_selector(self):
+        env = InputEnvelope.for_text("   ", source="test")
+        policy = preflight(env, self.settings)
+        s = suggest(env, policy, self.settings)
+        menu = build_menu(s, self.settings)
         self.assertEqual(s.level, "LOW")
+        self.assertIsNone(s.classification)
         self.assertTrue(menu.recommended)          # 自动出菜单，不强制两步
-        self.assertTrue(menu.domain_chips)         # 但换领域的选项保留
+        self.assertIsNotNone(menu.default_intent)
+        self.assertEqual(menu.domain_chips, ())    # 领域 chip 已彻底退出
+        # 无初判时下拉仍由全部启用类别补齐，用户照样能选类别
+        tab = QueryTab(self.settings)
+        tab.set_context(env, policy, s, menu)
+        chip_ids = set(tab._chip_ids)
+        enabled_routes = {rid for rid, pack in self.settings.routes.items()
+                          if pack.get("enabled", True)}
+        self.assertGreater(len(chip_ids), 1)
+        self.assertTrue(chip_ids.issubset(enabled_routes))
 
     def test_scores_are_heuristic_not_probability(self):
         s, _ = make_menu("NaCl", self.settings)

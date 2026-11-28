@@ -1,7 +1,7 @@
 """一次查询 = 一个标签页，内部两层清晰分区。
 
 顶部 crumb 行两层共用：搜索 / 在新标签查询 / 复制再查询 / 换一种解释 / 设置 / 关闭。
-第一层 初判：预览、硬拦截、领域候选、大量领域专属查询方式（网格随窗口宽度
+第一层 初判：预览、硬拦截、类别候选、大量类别专属查询方式（网格随窗口宽度
 自适应 1~3 列）、其他角度（流式换行）、自由输入。第二层 结果：模型返回排版。
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QStackedWidget, QTextBrowser, QToolButton, QVBoxLayout, QWidget,
 )
 
-from ..models import InputEnvelope, MenuModel, PolicyResult, Suggestion
+from ..models import Category, InputEnvelope, MenuModel, PolicyResult, Suggestion
 from .latex_unicode import latex_to_unicode, strip_math_delimiters
 from .theme_tokens import (FRAME_INSET, GRID_GAP, SPACING_LG, SPACING_MD,
                            SPACING_SM, build_qss, html_theme, tokens)
@@ -84,7 +84,6 @@ STYLE = build_qss(False)
 
 class QueryTab(QWidget):
     intent_selected = Signal(object)
-    domain_changed = Signal(str)
     category_changed = Signal(str)         # 切换提示词模板类别
     new_tab_requested = Signal(str)
     search_requested = Signal(str, str)
@@ -112,7 +111,6 @@ class QueryTab(QWidget):
         self.invalidated: bool = False
         self.pending_confirmation: dict | None = None
         self._chip_ids: list[str] = []
-        self._chip_kind: str = "domain"
         self._chip_options: list[tuple[str, str]] = []
         self._intent_options: list = []
         self._other_options: list = []
@@ -532,11 +530,13 @@ class QueryTab(QWidget):
 
         # 类别初判只占「一行文字 + 一个抽屉」：判定结果写在标题里，
         # 其余类别收进抽屉，不并列铺开、不画边框。
-        chips = list(menu.category_chips) or list(menu.domain_chips)
-        self._chip_kind = "category" if menu.category_chips else "domain"
+        chips = list(menu.category_chips) or self._fallback_categories()
+        # v22：只有真实判定（category_chips 非空）才标「初判」；列表来自
+        # fallback 时那些只是可切换的类别，不能伪装成判断结果。
+        judged = bool(menu.category_chips)
         self._chip_ids = [c.id for c in chips]
         self._chip_options = [(c.id, c.label) for c in chips]
-        if self._chip_options:
+        if judged and self._chip_options:
             cid, clabel = self._chip_options[0]
             self._chip_options[0] = (cid, f"初判 · {clabel}")
         for button in self._chip_buttons:
@@ -545,8 +545,9 @@ class QueryTab(QWidget):
         self.category_drawer.setText("其他 ▾")
 
         self._intent_options = list(menu.recommended[:MAX_INTENTS])
-        # 标题只保留初判类别名，不重复「常用查询方式」也不再报条数
-        label = menu.category_label or (chips[0].label if chips else "通用")
+        # 标题只保留初判类别名；无判定结果显示「未判定」，绝不用
+        # fallback 类别列表的首项冒充标题（v22）。
+        label = menu.category_label or "未判定"
         self.intent_caption.setText(label)
         self.intent_count.setVisible(False)
         for idx, button in enumerate(self._intent_buttons):
@@ -570,13 +571,13 @@ class QueryTab(QWidget):
             if idx < len(self._other_options):
                 option = self._other_options[idx]
                 if option.intent.id.startswith("view."):
-                    # 通用视角：纯名称；hint 为空时不能引用未定义的 domain_label
+                    # 通用视角：纯名称；hint 为空时退回自身显示名
                     button.setText(option.intent.label)
                     button.setToolTip(option.intent.hint or option.intent.label)
                 else:
-                    domain_label = option.intent.id.split(".")[0]
-                    button.setText(f"{domain_label} · {option.intent.label}")
-                    button.setToolTip(option.intent.hint or domain_label)
+                    route_prefix = option.intent.id.split(".")[0]
+                    button.setText(f"{route_prefix} · {option.intent.label}")
+                    button.setToolTip(option.intent.hint or route_prefix)
                 button.setVisible(True)
             else:
                 button.setVisible(False)
@@ -588,11 +589,16 @@ class QueryTab(QWidget):
     def current_text(self) -> str:
         return self.env.text if self.env and self.env.text else ""
 
+    def _fallback_categories(self) -> list[Category]:
+        """无分类结果时下拉仍列类别：全部启用的 routes（绝不列领域名）。"""
+        return [Category(id=str(rid),
+                         label=str((pack or {}).get("label") or rid),
+                         evidence="全部启用类别")
+                for rid, pack in (self.settings.routes or {}).items()
+                if (pack or {}).get("enabled", True)]
+
     def _emit_chip(self, value: str) -> None:
-        if self._chip_kind == "category":
-            self.category_changed.emit(value)
-        else:
-            self.domain_changed.emit(value)
+        self.category_changed.emit(value)
 
     def _open_category_drawer(self) -> None:
         """抽屉：全部可选类别收在一个菜单里，只占一行文字的位置。"""
@@ -620,8 +626,7 @@ class QueryTab(QWidget):
         self.result_label.setText(intent.label)
         self.intent_selected.emit({
             "envelope_id": self.env.envelope_id if self.env else "",
-            "domain_id": (self.menu.domain_chips[0].id
-                          if self.menu and self.menu.domain_chips else "*"),
+            "domain_id": "*",
             "intent_id": intent.id if not intent.free_input_only else None,
             "format_id": intent.default_format,
             "custom_instruction": None,

@@ -41,7 +41,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = ROOT / "spec" / "builtin_settings.json"
 
 REMOVED_KEY = "removed_intents"
-EXPECTED_VERSION = 13
+EXPECTED_VERSION = 14
 FACTORY_OVERRIDE_ID = "en.read"      # 30 条显示"自定义"的出厂意图之一
 FACTORY_STAY_ID = "en.synonyms"      # 同组、不删的出厂意图
 FACTORY_TEXT_ID = "zh.legacy"        # 纯"文本模板"出厂意图（prompt_override 为空）
@@ -143,11 +143,11 @@ class TestFactorySpecField(unittest.TestCase):
 
 
 class TestConfigVersionAndMigration(unittest.TestCase):
-    """Change 1b: idempotent config migration 12 -> 13."""
+    """Change 1b: idempotent config migration 12 -> 13 -> 14."""
 
-    def test_config_version_is_bumped_to_13(self):
+    def test_config_version_is_bumped_to_14(self):
         self.assertEqual(config_mod.CONFIG_VERSION, EXPECTED_VERSION,
-                         "配置版本应从 12 升到 13")
+                         "配置版本应从 12/13 升到 14")
 
 
 class _TempConfigHome(unittest.TestCase):
@@ -188,6 +188,25 @@ class _TempConfigHome(unittest.TestCase):
                  if self.real_config.exists() else None)
         self.assertEqual(mtime, self.real_mtime, "真实用户配置被测试改动了")
 
+    def _assert_domains_dropped(self, disk):
+        """v21: every retired domain-classifier key is gone from the disk JSON."""
+        for key in ("domains", "detection", "feature_switches"):
+            self.assertNotIn(key, disk, f"旧版 {key} 键未从磁盘迁移掉")
+        self.assertNotIn("show_other_domains", disk["menu"])
+        self.assertNotIn("other_per_domain", disk["menu"])
+        for view in disk["other_views"]["items"]:
+            self.assertNotIn("domains", view)
+        for intent in disk["intents"]:
+            self.assertNotIn("domains", intent,
+                             f"{intent.get('id')} 仍带旧领域标签")
+
+    def _assert_user_intent_survived(self, disk):
+        mine = next((i for i in disk["intents"] if i.get("id") == CUSTOM_ID), None)
+        assert mine is not None, "领域迁移不得丢掉用户自定义查询方式"
+        self.assertEqual(mine["label"], "票32用户意图")
+        self.assertEqual(mine["primary_route"], "通用解析")
+        self.assertEqual(mine["prompt_override"], "票32用户专属提示词")
+
 
 class TestMigrationEndToEnd(_TempConfigHome):
     """Change 1b: real v12 config -> load_config -> disk, then restart."""
@@ -196,15 +215,37 @@ class TestMigrationEndToEnd(_TempConfigHome):
         data = _factory_data()
         data.pop(REMOVED_KEY, None)
         data["config_version"] = 12
+        # v21 之前的用户配置仍有领域分类器三件套；迁移必须幂等丢弃它们。
+        data["domains"] = [
+            {"id": "chem", "label": "化学物质", "enabled": True},
+            {"id": "image", "label": "图片识别", "enabled": True},
+        ]
+        data["detection"] = {"enabled": True, "top_domain": "chem"}
+        data["feature_switches"] = {"en_query": True, "show_other_domains": True}
+        data.setdefault("menu", {})["show_other_domains"] = True
+        data["menu"]["other_per_domain"] = {"chem": ["view.chem"]}
+        items = data.setdefault("other_views", {}).setdefault("items", [])
+        if items:
+            items[0]["domains"] = ["chem"]
+        for intent in data.get("intents") or ():
+            intent["domains"] = ["chem"]
+        custom = _custom_intent()
+        custom["domains"] = ["chem"]
+        data["intents"].append(custom)
         return data
 
     def test_v12_config_gains_empty_tombstone_and_bumps_version(self):
         self._write_v12(self._v12_data())
         config_mod.load_config()
         disk = self._disk()
-        self.assertIn(REMOVED_KEY, disk, "12→13 迁移未补 removed_intents 字段")
+        self.assertIn(REMOVED_KEY, disk, "12→14 迁移未补 removed_intents 字段")
         self.assertEqual(disk[REMOVED_KEY], [])
         self.assertEqual(disk["config_version"], EXPECTED_VERSION)
+        # v21: 领域标签必须从磁盘消失，用户内容必须原样保留。
+        self._assert_domains_dropped(disk)
+        self._assert_user_intent_survived(disk)
+        config_mod.load_config()                       # 模拟再次重启
+        self.assertEqual(self._disk(), disk, "重启后磁盘配置发生漂移")
         self._assert_real_config_untouched()
 
     def test_migration_is_idempotent_on_restart(self):
@@ -224,6 +265,11 @@ class TestMigrationEndToEnd(_TempConfigHome):
         self.assertEqual(disk[REMOVED_KEY], [FACTORY_OVERRIDE_ID],
                          "迁移不得丢掉用户已删除的墓碑 id")
         self.assertEqual(disk["config_version"], EXPECTED_VERSION)
+        # v21: 领域标签必须从磁盘消失；墓碑与用户自定义意图必须原样保留。
+        self._assert_domains_dropped(disk)
+        self._assert_user_intent_survived(disk)
+        config_mod.load_config()                       # 模拟再次重启
+        self.assertEqual(self._disk(), disk, "重启后磁盘配置发生漂移")
         self._assert_real_config_untouched()
 
 

@@ -1,8 +1,8 @@
 """Ticket 15 gate tests: other_views are universal, independent of confidence.
 
-RED first: build_menu's LOW branch never reads other_views and substitutes
-"domain · template" options instead, so the bottom "其他视角" changes with
-content. These tests exercise the real menu builder; no network/UI.
+v21: build_menu 的 LOW（无分类结果）分支同样读取 other_views，底部
+"其他视角"不再随内容切换成类别专属方式；未配置时回退到启用类别的代表方式。
+These tests exercise the real menu builder; no network/UI.
 """
 import unittest
 
@@ -32,14 +32,15 @@ class TestOtherViewsAreUniversal(unittest.TestCase):
         self.settings = load_defaults()
 
     def test_low_confidence_shows_configured_views_not_domain_templates(self):
-        s, menu = menu_for("12345", self.settings)
+        s, menu = menu_for("   ", self.settings)   # 无分类结果 → LOW
         self.assertEqual(s.level, "LOW")
         self.assertEqual(other_ids(menu), VIEW_IDS)
-        self.assertFalse(any(i.startswith(("math.", "chem.", "en.", "code."))
-                             for i in other_ids(menu)))
+        # 其他视角来自 other_views 配置，而不是任何类别专属查询方式
+        self.assertTrue(all(o.intent.primary_route == "通用解析"
+                            for o in menu.others))
 
     def test_views_identical_across_low_high_and_mixed(self):
-        low = menu_for("12345", self.settings)[1]
+        low = menu_for("   ", self.settings)[1]      # LOW（无分类结果）
         high = menu_for("break the ice", self.settings)[1]
         mixed = menu_for("NaCl", self.settings)[1]
         self.assertEqual(other_ids(low), VIEW_IDS)
@@ -52,7 +53,7 @@ class TestOtherViewsAreUniversal(unittest.TestCase):
             {"id": "custom_angle", "label": "专属解读角度",
              "prompt": "自定义提示词"},
         ]}})
-        s, menu = menu_for("12345", settings)
+        s, menu = menu_for("   ", settings)   # 无分类结果 → LOW
         self.assertEqual(s.level, "LOW")
         self.assertEqual(other_ids(menu), ("view.custom_angle",))
         self.assertEqual(menu.others[0].intent.label, "专属解读角度")
@@ -62,7 +63,7 @@ class TestOtherViewsAreUniversal(unittest.TestCase):
         data = self.settings.as_dict()
         data["decision_model_categories"]["my_test_category"] = "测试判别描述"
         edited = load_settings(data)
-        s, menu = menu_for("12345", edited)
+        s, menu = menu_for("   ", edited)   # 无分类结果 → LOW
         self.assertEqual(s.level, "LOW")
         self.assertEqual(other_ids(menu), VIEW_IDS)
         self.assertEqual(edited.data["other_views"], self.settings.data["other_views"])
@@ -70,12 +71,17 @@ class TestOtherViewsAreUniversal(unittest.TestCase):
     def test_domain_affinity_fallback_when_views_not_configured(self):
         settings = load_settings({"other_views": {"items": []}})
         self.assertEqual(settings.data["other_views"]["items"], [])
-        low = menu_for("12345", settings)[1]
+        low = menu_for("   ", settings)[1]      # 无分类结果 → LOW
         high = menu_for("break the ice", settings)[1]
         self.assertTrue(low.others)
         self.assertTrue(high.others)
+        # 未配置其他视角时，底部回退到启用类别的代表方式（仍非 view.*）
         self.assertFalse(any(i.startswith("view.") for i in other_ids(low)))
         self.assertFalse(any(i.startswith("view.") for i in other_ids(high)))
+        self.assertTrue(all(o.intent.primary_route in settings.routes
+                            for o in low.others))
+        self.assertTrue(all(o.intent.primary_route in settings.routes
+                            for o in high.others))
 
 
 if __name__ == "__main__":

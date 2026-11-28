@@ -187,9 +187,11 @@ Ubuntu / Wayland 下窗口闪烁、置顶异常、输入法与 Chrome 串扰而�
    只 WARN）：多句中文（≥2 句末标点且长于术语上限）判 `chinese_paragraph`；
    无句末标点但含中文分句标点的半截划选判 `chinese_sentence`。
    疑问优先、段落次之、句解再次、词语兜底的顺序不变。
-4. **初判层呈现**：标题显示判定类别名而非固定领域 label；chips 首项
-   是判定类别（✓），其余为其他可选类别，点击 `category_changed` 只重建
-   菜单。`QueryTab` 在无类别初判时（纯图片资产）回退到原领域 chips。
+4. **初判层呈现**：标题显示判定类别名而非固定领域 label；无分类结果时
+   显示「未判定」/「请手动选」，绝不拿 fallback 类别列表首项（如
+   「英语单词」）当标题；chips 首项是判定类别（✓），其余为其他可选
+   类别，点击 `category_changed` 只重建菜单。`QueryTab` 在无类别初判时
+   （纯图片资产）回退到原领域 chips。
    「常用查询方式」按类别主导 + 同领域多面向补全，用户主动切换类别时
    忽略 `applicable` 限制（沿用「换领域不该被默认适用性挡住」的既有约定）。
 5. **可解释**：`explain_text()` 输出 L2 特征与 L3 逐条命中/否决轨迹；
@@ -671,8 +673,9 @@ Ubuntu / Wayland 下窗口闪烁、置顶异常、输入法与 Chrome 串扰而�
     `_present_envelope()` 末尾的 `query_edit.clear()`。于是一次文本查询之后，
     查询框还握着那段公式；下一次截图时 `on_vision` 把它当「附加要求」拼进视觉
     提示词，模型就照着旧公式答（表现为「截八面体，回来的是上一个公式的解释」，
-    且 `type` 还写着「公式」）。现在两处入口都清空查询框，并记住
-    `_last_query_text`；截图时若框里正是它，按残留丢弃（只认用户新写的要求）。
+    且 `type` 还写着「公式」）。v23 后文本查询会在查询框显示本次所查内容
+    （≤140 字、换行折叠），图片输入仍清空；同时记住完整 `_last_query_text`
+    与显示串，截图时两者任一命中即按残留丢弃（只认用户新写的要求）。
 
 
 ## NC-001 结案登记（2026-11-27，L3 计划阶段）
@@ -681,3 +684,25 @@ Ubuntu / Wayland 下窗口闪烁、置顶异常、输入法与 Chrome 串扰而�
 - **证据来源**：`.factory/03-plan/research.md` §3 Decision（NC-001 结案）、`.factory/01-spec/spec.md` §7、`.factory/01-spec/schema.json`（`content_kind_allowlist` / `classification_result`）。
 - **实现落点**：`classify.py::content_kind_of()`、`features.py::content_kind_allowlist()`、`policy.py::route_mid_text()`；diagnostic `classification_result` 序列化 category/reason，三类判定与 veto 轨迹见 `explain_text()`。
 - 按 `.factory/01-spec/spec.md` §6 约定，本次只登记结论与来源，不回写 spec/schema/GLOSSARY。
+
+## ADR-16：决策模型失效回退本地分类器 + 顶栏不显示 fallback 首项（2026-11-28）
+
+**结论：短段（≤80）以 `decision_model` 为分类来源时，若决策模型调用失败
+或返回无效 id，显式回退本地分类结果（`classify_text` 的 category / reason /
+candidates 原样保留），`level=HIGH`、`suggested_route` 随回退类别；提示改为
+「决策模型无结果，已用本地分类」，不再要求手动选择。**
+
+背景：用户复制中文时顶栏显示「英语单词」，卡片却是中文查询方式。定位后确认
+顶栏文字取自 `_fallback_categories()` 第一项，不是任何判定结果；决策模型偶发
+失败后按旧 FR-020 不回退，才暴露这个假标签。网络已核实正常，属偶发失败。
+
+1. **回退边界**：仅 `length_tier=short_0_80` 且 `short_classifier_source=
+   decision_model` 时触发；回退使用 `suggest()` 已有的 `base.classification`，
+   不重复判定、不额外发请求。中段/超长/图片输入与决策模型成功路径不变。
+2. **提示语义**：回退时有明确但轻量的「已用本地分类」提示；本地也无结果
+   （如空白文本）才保留「请手动选择」。
+3. **顶栏呈现**：任何无分类结果场景不得显示具体类别名当标题（显示
+   「未判定」/「请手动选」）；抽屉首项也只有真实判定才标「初判」，
+   杜绝「顶栏英语单词、卡片中文」。
+4. **推翻关系**：ADR-007 / ADR-009 的 FR-020「失败不回退、手动切开关」
+   语义自本条起失效（原条目作为历史记录保留，以本条为准）。

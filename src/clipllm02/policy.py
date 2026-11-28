@@ -105,7 +105,8 @@ def short_tier_classification(envelope: InputEnvelope, settings, *,
 
     - ``local_classifier``：沿用 ``classify_text`` 的正则结果（零 token）；
     - ``decision_model``：取 SystemOne 返回的路由 id；失败/无有效 id 时返回
-      ``None``，绝不隐式回退本地分类器（FR-020）。
+      ``None``（helper 本身不回退）；由 ``suggest_with_short_source`` 按 v22
+      回退本地分类结果，不再要求手动选择（FR-020 已被取代）。
 
     中段、超长、图片输入一律返回 ``None``，保持既有本地分类路径不变。
     """

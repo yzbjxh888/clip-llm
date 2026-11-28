@@ -3,18 +3,13 @@
   "$id": "https://clip-llm.local/schema/intent.schema.json",
   "title": "Intent definition",
   "type": "object",
-  "required": ["id", "label", "domains", "modalities", "primary_route", "order", "enabled"],
+  "required": ["id", "label", "modalities", "primary_route", "order", "enabled"],
   "additionalProperties": false,
   "properties": {
     "id": {"type": "string", "pattern": "^[A-Za-z0-9_.*-]+$", "description": "稳定唯一 ID，改显示名不得改变"},
     "kind": {"type": "string", "enum": ["intent", "composite"], "default": "intent"},
     "label": {"type": "string", "minLength": 1, "description": "动词 + 读者收益，不暴露内部 ID"},
     "hint": {"type": "string"},
-    "domains": {
-      "type": "array", "minItems": 1,
-      "items": {"type": "string"},
-      "description": "所属领域；'*' 表示通用"
-    },
     "modalities": {
       "type": "array", "minItems": 1,
       "items": {"type": "string", "enum": ["text", "image", "mixed", "*"]}

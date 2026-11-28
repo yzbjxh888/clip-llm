@@ -233,14 +233,24 @@ class Issue3And4Hotkeys(unittest.TestCase):
 
 
 class Issue5MoreIntents(unittest.TestCase):
-    def test_every_domain_has_many_options(self):
+    def test_every_route_has_many_options(self):
         settings = load_defaults()
         counts: dict[str, int] = {}
         for intent in settings.intents:
-            for domain in intent.domains:
-                counts[domain] = counts.get(domain, 0) + 1
-        for domain in ("chem", "en", "zh", "math", "physics", "code", "image"):
-            self.assertGreaterEqual(counts.get(domain, 0), 2, domain)
+            route = intent.primary_route
+            if route:
+                counts[route] = counts.get(route, 0) + 1
+        # 旧的领域标签（chem/en/zh/math/physics/code/image）已映射到主路由，
+        # 每组仍要有足够的查询方式；图片侧由「图片识别」这一 route 承接。
+        for route in ("化学物质", "英语单词", "中文词语", "LaTeX 公式",
+                      "通用解析", "代码", "图片识别"):
+            self.assertGreaterEqual(counts.get(route, 0), 2, route)
+        image_ways = [i for i in settings.intents
+                      if i.primary_route == "图片识别"]
+        self.assertEqual({i.id for i in image_ways},
+                         {"image.ocr", "image.table",
+                          "image.annotate", "image.explain"})
+        self.assertTrue(all(i.domains == () for i in settings.intents))
 
     def test_menu_shows_all_options_of_category(self):
         settings, _, _, _, menu = context("NaCl")

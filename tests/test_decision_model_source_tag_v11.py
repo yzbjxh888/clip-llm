@@ -75,6 +75,43 @@ def _real_shaped_data(version=11, tagged=False):
     return data
 
 
+def _with_legacy_domain_keys(data):
+    """Pre-v21 user config: retired domain-classifier keys still on disk.
+
+    v21 (ticket 37) removed the whole domain classifier; an old config still
+    carries these keys. load_config() must drop them from disk while keeping
+    user-authored intents, tombstones and prompts byte-for-byte in value.
+    """
+    data["domains"] = [
+        {"id": "chem", "label": "化学物质", "enabled": True},
+        {"id": "image", "label": "图片识别", "enabled": True},
+    ]
+    data["detection"] = {"enabled": True, "top_domain": "chem"}
+    data["feature_switches"] = {"en_query": True, "show_other_domains": True}
+    data.setdefault("menu", {})["show_other_domains"] = True
+    data["menu"]["other_per_domain"] = {"chem": ["view.chem"]}
+    items = data.setdefault("other_views", {}).setdefault("items", [])
+    if items:
+        items[0]["domains"] = ["chem"]
+    for intent in data.get("intents") or ():
+        intent["domains"] = (["image"] if intent.get("id") == "image.ocr"
+                             else ["chem"])
+    # 用户亲手加的查询方式、墓碑与提示词，迁移后必须原样保留。
+    data["intents"].append({
+        "id": "custom.v21.user", "label": "票21用户意图", "hint": "",
+        "modalities": ["text"], "applicable": None,
+        "primary_route": "通用解析", "prompt_override": "用户专属提示词-不要丢",
+        "includes": [], "default_format": "static",
+        "supported_formats": ["static"], "order": 300, "enabled": True,
+        "free_input_only": False, "custom": True,
+        "conflict_policy": "primary_wins", "token_budget": 1400,
+        "prompt_version": "2.0.0", "schema_version": "1.0.0",
+        "domains": ["chem"],
+    })
+    data["removed_intents"] = ["en.read"]
+    return data
+
+
 def _marker():
     """getattr keeps collection green; RED is a named assertion, not ImportError."""
     return getattr(settings_mod, "mark_decision_model_source_routes", None)
@@ -101,7 +138,7 @@ class TestBuiltinSpecTag(unittest.TestCase):
 
 
 class TestTagMigration(unittest.TestCase):
-    """Change 1b: idempotent config migration 11 -> 12."""
+    """Change 1b: idempotent config migration 11 -> 12 -> ... -> 14."""
 
     def setUp(self):
         self.mark = _marker()
@@ -136,9 +173,9 @@ class TestTagMigration(unittest.TestCase):
         self.assertIs(data["routes"]["custom.key"].get(TAG), True,
                       "id 字段在 B 清单里的路由也应打标")
 
-    def test_config_version_is_bumped_to_13(self):
-        # v16 票据 32 把 12→13；v11 的 11→12 已被后续版本取代。
-        self.assertEqual(config_mod.CONFIG_VERSION, 13, "配置版本应从 11/12 升到 13")
+    def test_config_version_is_bumped_to_14(self):
+        # v16 票据 32 把 12→13；v21 票据 37 把 13→14（移除领域分类器）。
+        self.assertEqual(config_mod.CONFIG_VERSION, 14, "配置版本应从 11/12/13 升到 14")
 
 
 class TestSyncTag(unittest.TestCase):
@@ -204,9 +241,21 @@ class _TempConfigHome(unittest.TestCase):
                  if self.real_config.exists() else None)
         self.assertEqual(mtime, self.real_mtime, "真实用户配置被测试改动了")
 
+    def _assert_legacy_domains_dropped(self, disk):
+        """v21: every retired domain-classifier key is gone from the disk JSON."""
+        for key in ("domains", "detection", "feature_switches"):
+            self.assertNotIn(key, disk, f"旧版 {key} 键未从磁盘迁移掉")
+        self.assertNotIn("show_other_domains", disk["menu"])
+        self.assertNotIn("other_per_domain", disk["menu"])
+        for view in disk["other_views"]["items"]:
+            self.assertNotIn("domains", view)
+        for intent in disk["intents"]:
+            self.assertNotIn("domains", intent,
+                             f"{intent.get('id')} 仍带旧领域标签")
+
 
 class TestMigrationEndToEnd(_TempConfigHome):
-    """Hard gate ②: real config copy migrates 11 -> 12 and is idempotent."""
+    """Hard gate ②: real config copy migrates 11 -> 14 and is idempotent."""
 
     def test_full_chain_v11_config_migrates_then_dialog_shows_eleven_badges(self):
         """Real v11 config -> load_config migration -> real dialog -> 11 badges."""
@@ -233,10 +282,12 @@ class TestMigrationEndToEnd(_TempConfigHome):
         self._assert_real_config_untouched()
 
     def test_real_config_copy_migrates_persists_and_survives_restart(self):
+        """v21: retired domain keys dropped on disk; user content survives."""
+        written = _with_legacy_domain_keys(_real_shaped_data(version=11))
         path = config_mod.config_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(_real_shaped_data(version=11), ensure_ascii=False,
-                                   indent=2), encoding="utf-8")
+        path.write_text(json.dumps(written, ensure_ascii=False, indent=2),
+                        encoding="utf-8")
 
         settings = config_mod.load_config()
         disk = self._disk()
@@ -245,13 +296,27 @@ class TestMigrationEndToEnd(_TempConfigHome):
         self.assertEqual(tagged, b)
         self.assertEqual(len(tagged), 11)
         self.assertNotIn(IMAGE_ID, tagged)
-        self.assertEqual(disk["config_version"], 13)
+        self.assertEqual(disk["config_version"], 14)
         self.assertEqual(settings.routes[DERIVED_ID].get(TAG), True)
         self.assertNotIn(TAG, settings.routes[IMAGE_ID])
+
+        # 领域三件套必须从磁盘消失（不是只在运行期隐藏）
+        self._assert_legacy_domains_dropped(disk)
+        # 用户内容必须原样保留：自定义查询方式 + 墓碑 + 手改提示词
+        mine = next((i for i in disk["intents"]
+                     if i.get("id") == "custom.v21.user"), None)
+        assert mine is not None, "领域迁移不得丢掉用户自定义查询方式"
+        self.assertEqual(mine["label"], "票21用户意图")
+        self.assertEqual(mine["primary_route"], "通用解析")
+        self.assertEqual(mine["prompt_override"], "用户专属提示词-不要丢")
+        self.assertEqual(disk["removed_intents"], ["en.read"],
+                         "领域迁移不得丢掉用户墓碑")
+        self.assertEqual(disk["route_prompts"][DERIVED_ID], "翻译成中文。")
 
         restarted = config_mod.load_config()
         self.assertEqual(self._disk(), disk, "重启后磁盘配置发生漂移")
         self.assertEqual(restarted.routes["英语单词"].get(TAG), True)
+        self.assertNotIn("domains", restarted.data)
         self._assert_real_config_untouched()
 
 

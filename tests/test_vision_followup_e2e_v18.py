@@ -55,8 +55,11 @@ class TestOneClickEndToEnd(unittest.TestCase):
         self.assertIn("intent_id", seen, seen)
         intent = self.app.settings.intent(seen["intent_id"])
         self.assertIsNotNone(intent)
+        assert intent is not None
         self.assertEqual(intent.primary_route, "LaTeX 公式")
-        self.assertNotIn("image", intent.domains)
+        # ticket 34: 图片标签为空，续跑只走文本模板，不能回到图片识别
+        self.assertEqual(intent.domains, ())
+        self.assertNotEqual(intent.primary_route, "图片识别")
         # the composed request really carries the LaTeX template
         selection = UserSelection(
             request_id=new_id("req"),
@@ -73,8 +76,11 @@ class TestOneClickEndToEnd(unittest.TestCase):
     def test_2_auto_followup_submits_and_empty_waits(self):
         tab_auto, seen_auto = self._deliver("auto")
         self.assertIn("intent_id", seen_auto, seen_auto)
-        self.assertNotIn("image", self.app.settings.intent(
-            seen_auto["intent_id"]).domains)
+        auto_intent = self.app.settings.intent(seen_auto["intent_id"])
+        self.assertIsNotNone(auto_intent)
+        assert auto_intent is not None
+        self.assertEqual(auto_intent.domains, ())
+        self.assertNotEqual(auto_intent.primary_route, "图片识别")
         self.assertEqual(tab_auto.stack.currentIndex(), 1)
 
         tab_empty, seen_empty = self._deliver("")
