@@ -18,12 +18,10 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog,
-    QToolTip,
-    QDialogButtonBox, QFileDialog, QFormLayout,
-    QFrame, QGridLayout, QHBoxLayout,
+    QDialogButtonBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QHBoxLayout,
     QHeaderView, QInputDialog, QKeySequenceEdit, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QPlainTextEdit, QPushButton, QRadioButton, QSpinBox,
-    QSizePolicy, QTabWidget, QTableWidget, QTableWidgetItem, QTreeWidget, QTreeWidgetItem,
+    QListWidgetItem, QPlainTextEdit, QPushButton, QRadioButton, QSizePolicy, QSpinBox,
+    QTabWidget, QTableWidget, QTableWidgetItem, QToolTip, QTreeWidget, QTreeWidgetItem,
     QVBoxLayout, QWidget,
 )
 
@@ -391,11 +389,11 @@ class SettingsDialog(QDialog):
                      icon_color)
         reset_button = buttons.addButton("", QDialogButtonBox.ResetRole)
         _icon_button(reset_button, "settingsReset", "reset",
-                     "恢复到现有设置", icon_color)
+                     "恢复初始设置（提示词等回到初始状态，密钥保留）", icon_color)
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
         apply_button.clicked.connect(self._apply)
-        reset_button.clicked.connect(self._reset_to_current)
+        reset_button.clicked.connect(self._reset_to_baseline)
         footer_layout.addWidget(buttons)
         footer.setMinimumHeight(56)
         footer.setVisible(True)
@@ -2189,15 +2187,52 @@ class SettingsDialog(QDialog):
         self._load_route_prompt(self.route_combo.currentIndex())
         self._sync_nav()
 
-    def _reset_to_current(self) -> None:
-        """放弃草稿，恢复到磁盘上当前已保存的设置。"""
+    # 恢复初始状态时保留的当前凭据（固件里这些为空，不能把用户填的抹掉）。
+    # (顶层键, 段名)：段名为 None 表示顶层字段。
+    _RESET_KEEP_CREDENTIALS = (
+        ("main_model_key", "main_model_config"),
+        ("main_model_api_url", "main_model_config"),
+        ("main_model_key", "decision_model_config"),
+        ("main_model_api_url", "decision_model_config"),
+        ("desktop_api_key", None), ("desktop_api_url", None),
+        ("desktop_vision_api_key", None), ("desktop_vision_api_url", None),
+    )
+
+    def _reset_to_baseline(self) -> None:
+        """恢复初始设置：整个设置回到固件（出厂 spec），但保留当前密钥/端点。
+
+        固件 = 已固化的 spec/builtin_*.json（当前调试好的状态，密钥为空，
+        可安全发布 GitHub）。点回转箭头时：
+
+        - 除凭据外的所有设置（提示词/分类/视角/阈值/快捷键/拦截规则…）恢复固件值；
+        - 密钥与 API 端点（main/desktop/vision）保留当前值，不被空值覆盖——
+          否则用户填的模型密钥会被抹掉、软件连不上模型。
+
+        只改内存草稿 self.data；真正写盘由用户点『确定/应用』完成。
+        """
         try:
-            current = load_config().as_dict()
-        except Exception as exc:            # noqa: BLE001 - 配置损坏不能拖垮窗口
-            self.status_hint.setText(f"⚠ 读取当前设置失败：{exc}")
+            baseline = load_defaults().as_dict()
+        except Exception as exc:            # noqa: BLE001 - 固件损坏不能拖垮窗口
+            self.status_hint.setText(f"⚠ 读取初始设置失败：{exc}")
             return
 
-        self.data = copy.deepcopy(current)
+        try:
+            current = load_config().as_dict()
+        except Exception:                    # noqa: BLE001 - 读不到磁盘就用草稿
+            current = self.data
+
+        # 凭据统一从"当前草稿 → 磁盘配置"回退取值，回填到固件里（固件为空）。
+        for key, section in self._RESET_KEEP_CREDENTIALS:
+            v = ((self.data.get(section) or {}).get(key) if section
+                 else self.data.get(key))
+            if not v:
+                v = (current.get(section) or {}).get(key) if section else current.get(key)
+            if section:
+                baseline.setdefault(section, {})[key] = v if isinstance(v, str) else ""
+            else:
+                baseline[key] = v if isinstance(v, str) else ""
+
+        self.data = baseline
         for key in ("intents", "route_prompts", "decision_model_categories"):
             self.data.setdefault(key, [] if key == "intents" else {})
         self._current_intent_id = ""
@@ -2220,7 +2255,7 @@ class SettingsDialog(QDialog):
         self._populate_policy_table()
         self._reload_provider_table()
         self._sync()
-        self.status_hint.setText("已恢复到当前已保存的设置。")
+        self.status_hint.setText("已恢复初始设置（密钥保留），请点右下角『确定』保存。")
 
     def _apply(self) -> bool:
         hotkeys, conflict = self._collect_hotkeys()

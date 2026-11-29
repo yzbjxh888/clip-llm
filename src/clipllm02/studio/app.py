@@ -695,7 +695,9 @@ class StudioApp(QObject):
                 self._record_chat(tab, cached)
                 self._save_library(tab, cached, False)
                 tab.show_result(
-                    render_json_result(cached, font_size=font_size, dark=dark),
+                    render_json_result(
+                        cached, font_size=font_size, dark=dark,
+                        query_text=(tab.env.text if tab.env else "")),
                     title="解释结果")
                 return
 
@@ -843,7 +845,8 @@ class StudioApp(QObject):
             self._diag("render", gen=generation, rid=request_id, ok=result.ok)
             if result.ok and result.raw:
                 html_text = render_json_result(
-                    result.raw, font_size=font_size, dark=dark)
+                    result.raw, font_size=font_size, dark=dark,
+                    query_text=(tab.env.text if tab.env else ""))
                 was_followup = bool(getattr(tab, "_followup_pending", False))
                 if not was_followup:
                     self.cache.put(key, result.raw)

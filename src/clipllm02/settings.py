@@ -289,22 +289,11 @@ def load_defaults(spec_dir: str | Path | None = None) -> Settings:
     data["search_max_query_chars"] = providers.get(
         "max_query_chars", data.get("search_max_query_chars", 200))
     data["policy"] = policy
-    # 提示词模板统一复用 gd_llm.py 抽出的 9 套完整 SYSTEM_PROMPT_*：
-    # 出厂 routes 只存结构与字段，不再维护短版占位，避免核心层 / CLI 与
-    # Studio 拿到不同版本的模板。用户对 route_prompts 的覆盖在
+    # v27 票据 42：提示词单一事实源。出厂 routes[rid].prompt 已是改写后的
+    # 完整长 prompt（prompt + fields + sections 三合一）；不再读
+    # legacy_assets.json 覆盖 prompt/label。legacy_assets.json 仅作规则/词库
+    # 等历史存档保留，不再是 prompt 源。用户对 route_prompts 的覆盖仍在
     # load_settings / studio.config 里后写入，优先级更高。
-    try:
-        legacy = _read_json(root / "legacy_assets.json")
-    except (OSError, ValueError):
-        legacy = {}
-    for rid, pack in (legacy.get("packs") or {}).items():
-        route = data.get("routes", {}).get(rid)
-        if not route:
-            continue
-        if pack.get("prompt"):
-            route["prompt"] = pack["prompt"]
-        if pack.get("label"):
-            route["label"] = pack["label"]
     source, notice = normalize_short_classifier_source(data)
     data["short_classifier_source"] = source
     if notice:
@@ -601,8 +590,9 @@ def load_factory_route_templates(
         spec_dir: str | Path | None = None) -> dict[str, dict[str, Any]]:
     """读 spec/builtin_settings.json 里每条出厂路由**自己的**结构化模板。
 
-    不走 ``load_defaults()``：它会用 legacy_assets.json 的详细提示词覆盖
-    ``routes[rid].prompt``；v9 回填要的是出厂 JSON 里那份 prompt + fields + sections。
+    不走 ``load_defaults()`` 之外的覆盖源：v27 票据 42 后 builtin 已是提示词
+    单一事实源，这里直接读出厂 JSON 的 prompt + fields + sections，供恢复出厂
+    按钮与 v9 回填使用。
     """
     root = Path(spec_dir) if spec_dir else Path(
         os.environ.get("CLIPLLM02_SPEC_DIR", str(DEFAULT_SPEC_DIR)))
@@ -645,6 +635,42 @@ def restore_factory_route_templates(data: dict[str, Any], *,
                 and _is_polluted_prompt(prompts[rid])):
             prompts[rid] = src_prompt
             changed = True
+    return changed
+
+
+def restore_all_factory_prompts(data: dict[str, Any], *,
+                                spec_dir: str | Path | None = None) -> bool:
+    """v27 票据 42「全部恢复出厂提示词」按钮动作。
+
+    与 ``restore_factory_route_templates``（随每次 load_config 自动跑、只回填
+    被污染占位、保留用户编辑）语义相反：本函数只在用户点按钮并二次确认后
+    显式调用，把所有**出厂路由**的 prompt / fields / sections 与
+    route_prompts 用户编辑版全部恢复成 builtin 出厂值；非出厂路由（B 新增、
+    用户自定义）完全不碰。幂等：没有可恢复的改动时返回 False。
+
+    复用 ``load_factory_route_templates`` 作为唯一事实源（直接读 builtin
+    JSON，绕过任何覆盖链）。
+    """
+    factory = load_factory_route_templates(spec_dir)
+    routes = data.get("routes")
+    prompts = data.get("route_prompts")
+    changed = False
+    for rid, source in factory.items():
+        pack = routes.get(rid) if isinstance(routes, dict) else None
+        if not isinstance(pack, dict):
+            continue
+        for key in ("prompt", "fields", "sections"):
+            if key not in source:
+                continue
+            want = copy.deepcopy(source[key])
+            if pack.get(key) != want:
+                pack[key] = want
+                changed = True
+        if isinstance(prompts, dict) and rid in prompts:
+            want_prompt = str(source.get("prompt") or "")
+            if prompts[rid] != want_prompt:
+                prompts[rid] = want_prompt
+                changed = True
     return changed
 
 

@@ -351,7 +351,9 @@ class TestResultRendering(unittest.TestCase):
         raw = json.dumps({"title": "这是一段非常长的内容" * 20, "answer": "A"},
                          ensure_ascii=False)
         out = render_json_result(raw)
-        self.assertIn("<h3>解释结果</h3>", out)
+        # 超长 title 按正文渲染（不再是 h3 标题），且不出现「解释结果」占位
+        self.assertNotIn("<h3>解释结果</h3>", out)
+        self.assertIn("这是一段非常长的内容", out, "超长 title 仍要作为正文显示")
         self.assertNotIn(">标题</p>", out)
 
     def test_dark_theme_reaches_table_cells(self):
@@ -1060,10 +1062,12 @@ class TestFollowupConversation(unittest.TestCase):
         tab.set_context(tab.env, tab.policy, tab.suggestion, tab.menu)
         self.assertEqual(tab.chat_blocks, [])
 
-    def test_user_bubble_renders_formula(self):
+    def test_user_bubble_shows_input_verbatim(self):
+        """气泡忠实回显用户输入：不截断、不改代码下划线、不做 LaTeX 转换。"""
         bubble = self.app.window.current_tab()._user_bubble("$$E=mc^2$$")
-        self.assertNotIn("$$", bubble)
-        self.assertIn("mc²", bubble)
+        # B方案：气泡原样显示输入（含定界符）；公式的漂亮排版在结果区做
+        self.assertIn("E=mc^2", bubble)
+        self.assertNotIn("mc²", bubble)  # 气泡不做上标转换
 
     def test_scroll_anchor_per_action(self):
         """新查询从顶部看、追问定位到本轮：交给 _render_chat 的锚点控制。"""

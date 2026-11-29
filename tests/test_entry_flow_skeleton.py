@@ -57,9 +57,10 @@ class TestT005ModelConfigEntry(unittest.TestCase):
 
 
 class TestT006FactorySettings(unittest.TestCase):
-    def test_text_max_chars_is_2000(self):
+    def test_text_max_chars_is_baseline_value(self):
         data = json.loads((SPEC / "builtin_settings.json").read_text(encoding="utf-8"))
-        self.assertEqual(data["thresholds"]["text_max_chars"], 2000)
+        # 2026-11-29 固化：出厂阈值随用户调试状态更新为 1000
+        self.assertEqual(data["thresholds"]["text_max_chars"], 1000)
         self.assertEqual(data["thresholds"]["code_max"], 80)
         self.assertEqual(data["thresholds"]["code_block_max"], 1000)
 

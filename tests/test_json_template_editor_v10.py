@@ -31,10 +31,8 @@ from clipllm02.studio.settings_dialog import SettingsDialog  # noqa: E402
 POLLUTED = "\u8fd9\u662f\u4ec0\u4e48?"
 
 # v10 §3.1 / CHANGE-generic-template-v9.md §5 — hand-derived, distinctive.
-EN_FIELDS = ["title", "phonetic", "definitions", "etymology_roots",
-             "phrases", "examples", "memory_tip"]
-EN_SECTION_KEYS = ["phonetic", "definitions", "etymology_roots", "phrases",
-                   "examples", "memory_tip"]
+EN_FIELDS = ['title', 'phonetic', 'definitions', 'etymology_roots', 'phrases', 'examples', 'memory_tip']
+EN_SECTION_KEYS = ['title', 'phonetic', 'definitions', 'etymology_roots', 'phrases', 'examples', 'memory_tip']
 GENERIC_FIELDS = ["title", "what_is_it", "core_meaning", "structure", "examples",
                   "background", "perspectives", "caveats"]
 GENERIC_SECTION_KEYS = ["what_is_it", "core_meaning", "structure", "examples",

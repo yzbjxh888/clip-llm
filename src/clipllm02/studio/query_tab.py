@@ -722,16 +722,32 @@ class QueryTab(QWidget):
 
     @staticmethod
     def _user_bubble(text: str, theme: dict | None = None) -> str:
-        """用户消息：右对齐浅底气泡，与模型卡片区分。
+        """用户查询气泡：左对齐浅底，完整显示原文（含换行/缩进），不做变换。
 
-        气泡里也做公式符号化，避免把 ``$$q_x'' = -k\\frac{dT}{dx}$$`` 原样露出来。
+        气泡只是回显「你输入了什么」：既不能截断（长代码/长段落要看全），
+        也不能把换行压成空格（你复制的是分行的），更不能做 LaTeX 转换——
+        那会把代码里的 ``quick_sort`` 误改成 ``quick_(s)ort``。公式的漂亮
+        排版由结果区负责，这里原样显示最忠实。
         """
         t = theme or html_theme()
-        raw = latex_to_unicode(strip_math_delimiters((text or "")[:300]))
-        clean = html.escape(raw, quote=False).replace("\n", " ")
-        return ("<p align='right' style='margin:10px 0 4px;'><span "
-                f"style='background-color:{t['chip']}; color:{t['accent']}; "
-                "padding:5px 11px;'>" + clean + "</span></p>")
+        raw = (text or "").strip()
+        clean = html.escape(raw, quote=False)
+        if "\n" in raw:
+            # 多行：逐行用 <br> 连接。每段是普通文本 → 随控件宽度折行，
+            # 不会像 <pre> 那样撑出界面；行首空格转成 &nbsp; 保留缩进。
+            lines = []
+            for line in clean.split("\n"):
+                stripped = line.lstrip(" ")
+                indent = "&nbsp;" * (len(line) - len(stripped))
+                lines.append(indent + stripped)
+            body = "<br>".join(lines)
+        else:
+            body = clean
+        # 背景色写在 <p> 上：QTextBrowser 支持 p 的 background-color/margin，
+        # 但不支持 display:inline-block / max-width（会让气泡宽度失控溢出）。
+        return (f"<p align='left' style='margin:10px 0 4px; "
+                f"background-color:{t['chip']}; color:{t['accent']};'>"
+                + body + "</p>")
 
     def _render_chat(self, anchor: str = "auto") -> None:
         """重绘对话并按语义定位滚动位置。

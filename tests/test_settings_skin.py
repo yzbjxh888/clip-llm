@@ -166,7 +166,7 @@ class TestSettingsSkin(unittest.TestCase):
         reset = self.dlg.findChild(QPushButton, "settingsReset")
         self.assertIsNotNone(reset)
         self.assertEqual(reset.text(), "")
-        self.assertEqual(reset.toolTip(), "恢复到现有设置")
+        self.assertEqual(reset.toolTip(), "恢复初始设置（提示词等回到初始状态，密钥保留）")
         self.assertTrue(reset.isFlat())
         self.assertFalse(reset.icon().isNull())
 

@@ -1,9 +1,11 @@
-"""统一配置：版本化合并、旧脚本 9 套 Prompt 注入、用户提示词覆盖。
+"""统一配置：版本化合并、出厂提示词单一事实源、用户提示词覆盖。
 
 - 升级时只刷新结构性字段（intents / routes），用户改过的提示词、开关、
   字体、视觉提示词按 id 保留；
-- ``spec/legacy_assets.json`` 的 9 套完整提示词作为路由模板注入；
-- 用户可在设置里改「意图提示词」「路由模板」「视觉识别提示词」。
+- v27 票据 42：路由提示词单一事实源为 spec/builtin_settings.json 的
+  routes[rid].prompt；legacy_assets.json 只作规则/词库等历史存档，不再注入 prompt；
+- 用户可在设置里改「意图提示词」「路由模板」「视觉识别提示词」，
+  点「全部恢复出厂提示词」可把所有出厂模板恢复成出厂值。
 """
 from __future__ import annotations
 
@@ -116,10 +118,8 @@ def _merge_intents(factory: dict, user: dict) -> list[dict]:
 
 def load_config() -> Settings:
     factory = load_defaults().as_dict()
-    legacy = load_legacy()
-    for route_id, pack in (legacy.get("packs") or {}).items():
-        if route_id in factory.get("routes", {}) and pack.get("prompt"):
-            factory["routes"][route_id]["prompt"] = pack["prompt"]
+    # v27 票据 42：不再用 legacy_assets.json 覆盖出厂 prompt；单一事实源为
+    # builtin_settings.json 的 routes[rid].prompt（已在 load_defaults 载入）。
     factory.setdefault("config_version", CONFIG_VERSION)
     factory.setdefault("desktop_vision_prompt", DEFAULT_VISION_PROMPT)
     factory.setdefault("desktop_vision_intent", "image.ocr")
@@ -252,9 +252,8 @@ def settings_from_data(data: dict) -> Settings:
             i for i in (settings.data.get("intents") or ())
             if not (isinstance(i, dict)
                     and str(i.get("id")) in removed_intents)]
-    for route_id, pack in (legacy.get("packs") or {}).items():
-        if route_id in settings.routes and pack.get("prompt"):
-            settings.routes[route_id]["prompt"] = pack["prompt"]
+    # v27 票据 42：旧脚本 prompt 注入已移除（单一事实源 = builtin）。
+    # legacy 仍用于下方 rules/cases_count/json_escape_rules 等历史存档字段。
     for route_id, prompt in (merged.get("route_prompts") or {}).items():
         if route_id in settings.routes:
             # 空串是「这份模板不提供提示词」的显式选择，照实应用；

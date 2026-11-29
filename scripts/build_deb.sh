@@ -44,11 +44,11 @@ find "$INSTALL/src" -type f -name '*.pyc' -delete 2>/dev/null || true
 if command -v uv >/dev/null 2>&1; then
     uv venv --seed --python /usr/bin/python3.14 "$INSTALL/.venv"
     uv pip install --python "$INSTALL/.venv/bin/python" \
-        'PySide6-Essentials>=6.8'
+        'PySide6-Essentials>=6.8' 'Pygments>=2.15'
 else
     python3 -m venv "$INSTALL/.venv"
     "$INSTALL/.venv/bin/pip" install --no-cache-dir --upgrade pip >/dev/null 2>&1 || true
-    "$INSTALL/.venv/bin/pip" install --no-cache-dir 'PySide6-Essentials>=6.8'
+    "$INSTALL/.venv/bin/pip" install --no-cache-dir 'PySide6-Essentials>=6.8' 'Pygments>=2.15'
 fi
 
 # 图标（hicolor 各尺寸 + 矢量）

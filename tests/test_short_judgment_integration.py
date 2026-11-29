@@ -51,7 +51,8 @@ class TestShortSourceSelection(unittest.TestCase):
         self.assertEqual(out.classification.reason, "decision_model")
 
     def test_local_source_keeps_existing_regex_classification(self):
-        s = load_defaults()
+        # 显式本地来源（固件默认已是 decision_model，这里测本地分支不调模型）
+        s = settings_mod.load_settings({"short_classifier_source": "local_classifier"})
         env = InputEnvelope.for_text("NaCl")
         policy = preflight(env, s)
         base = suggest(env, policy, s)

@@ -15,10 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class TestConfigLayer(unittest.TestCase):
-    def test_builtin_settings_registers_local_as_default(self):
+    def test_builtin_settings_registers_baseline_default(self):
         data = json.loads((ROOT / "spec/builtin_settings.json").read_text(encoding="utf-8"))
-        self.assertEqual(data.get("short_classifier_source"), "local_classifier")
-        self.assertEqual(load_defaults().short_classifier_source, "local_classifier")
+        # 2026-11-29 固化：出厂默认随用户调试状态更新为 decision_model
+        self.assertEqual(data.get("short_classifier_source"), "decision_model")
+        self.assertEqual(load_defaults().short_classifier_source, "decision_model")
 
     def test_decision_model_value_is_honored(self):
         s = settings_mod.load_settings({"short_classifier_source": "decision_model"})
@@ -78,7 +79,9 @@ class TestDialogExclusivity(unittest.TestCase):
         cls.dialog_cls = SettingsDialog
 
     def test_opening_one_switch_closes_the_other(self):
-        dlg = self.dialog_cls(load_defaults())
+        # 显式从本地来源开始（固件默认已是 decision_model，这里测互斥切换）
+        dlg = self.dialog_cls(settings_mod.load_settings(
+            {"short_classifier_source": "local_classifier"}))
         try:
             self.assertTrue(dlg.short_source_local.isChecked())
             dlg.short_source_decision.setChecked(True)

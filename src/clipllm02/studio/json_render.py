@@ -22,8 +22,41 @@ import json
 import re
 
 from ..desktop.gateway import clean_output
-from .latex_unicode import latex_to_unicode, looks_like_math
+from .latex_unicode import latex_to_unicode, looks_like_math, strip_math_delimiters
 from .theme_tokens import html_theme
+
+# 代码高亮：pygments 走 Qt 兼容的内联 style（noclasses）；缺失时降级为转义原文。
+# 关键：代码绝不能过 latex_to_unicode，否则 quick_sort 会被改成 quick_(s)ort。
+_pyg_highlight = None
+_PygFormatter = None
+_get_lexer_by_name = None
+_guess_lexer = None
+try:
+    from pygments import highlight as _pyg_highlight
+    from pygments.lexers import get_lexer_by_name as _get_lexer_by_name
+    from pygments.lexers import guess_lexer as _guess_lexer
+    from pygments.formatters import HtmlFormatter as _PygFormatter
+except Exception:                    # pragma: no cover - pygments 是软依赖
+    pass
+
+_CODE_FIELD_KEYS = frozenset({"code", "statement", "expression", "snippet",
+                              "input", "expected", "source", "command"})
+
+
+def highlight_code(raw: str, theme: dict) -> str:
+    """代码 → 内联样式的 HTML（QTextBrowser 兼容）；失败则原样转义。"""
+    if _pyg_highlight is None or _PygFormatter is None \
+            or _guess_lexer is None or _get_lexer_by_name is None:
+        return html.escape(raw, quote=False)
+    try:
+        try:
+            lexer = _guess_lexer(raw)
+        except Exception:
+            lexer = _get_lexer_by_name("text")
+        fmt = _PygFormatter(noclasses=True, nowrap=True)
+        return _pyg_highlight(raw, lexer, fmt).rstrip("\n")
+    except Exception:                # pragma: no cover - 高亮失败不能拖垮渲染
+        return html.escape(raw, quote=False)
 
 # 缓存键的一部分：渲染器结构升级时旧缓存自动失效，避免旧的 HTML 被当 raw 显示。
 RENDER_SCHEMA = "studio-2.0"
@@ -57,7 +90,7 @@ FIELD_LABELS = {
     "sense_taken": "采用义项", "is_ambiguous": "是否多义",
     "kind": "类别", "related": "关联与辨析", "conditions": "适用条件",
     "explanation": "解释", "part": "部分", "role": "作用",
-    "name": "名称",
+    "name": "名称", "concepts": "概念",
     "symbol": "符号", "description": "描述", "analysis": "分析",
     "comment": "备注", "counterexample": "反例",
     # 查询方式专用字段（模板之外的侧面）
@@ -113,6 +146,26 @@ FIELD_LABELS = {
     "inverse": "逆变换", "extension": "推广", "essence": "本质",
     "moment": "矩量", "constant": "常数", "variable": "变量",
     "operator": "算符", "range": "值域",
+    # v28 票据 43：教学化模板新字段的中文标签（Nation/CRA/subgoal/Johnstone 等）。
+    # 未映射的 ASCII key 会走 _label() 的 .title() 兜底，渲染成英文，故在此补齐。
+    "morphology": "构词", "semantic": "语义邻居", "cue": "提示", "pos": "词性",
+    "en": "英文", "zh": "中文",
+    "io": "输入输出", "subgoals": "子目标", "goal": "子目标", "code": "代码",
+    "trace": "具体追踪", "after_step": "执行后", "state": "状态",
+    "micro": "微观", "macro": "宏观", "bridge": "桥接",
+    "particle": "粒子", "level_a": "层级一", "level_b": "层级二", "link": "桥接关系",
+    "what_is_it": "它是什么", "perspective": "视角",
+    # 核实补漏：教学化模板输出但漏映射的子键（表头中文）
+    "basis": "依据", "supports": "支撑点", "boundary": "边界",
+    "demonstrates": "体现", "field": "学科", "perspectives": "多视角",
+    "scenario": "场景",
+    # v29 票据 44：回归原始结构的字段中文标签（避免 .title() 英文表头）。
+    # basis/supports/boundary/demonstrates/field/perspectives/scenario 已由 default 补齐。
+    "details": "详情", "gist": "主旨", "sentences": "句子", "terms": "术语",
+    "cn": "中文", "sentence_map": "逐句解析", "logic": "句间逻辑",
+    "takeaways": "要点", "key_concepts": "关键概念", "reasoning": "论断依据",
+    "followups": "追问", "subtype": "问句类型", "direct_answer": "直接答案",
+    "term": "术语", "point": "要点", "sense": "义项", "usage_tips": "易错提示",
 }
 
 CODE_HINT = re.compile(
@@ -274,15 +327,24 @@ def _css(theme: dict, font_size: int) -> str:
     """
 
 
-def _field_head(label: str, theme: dict, font_size: int) -> str:
-    """分节标题：只用颜色与粗细区分层级。
+def _field_head(label: str, theme: dict, font_size: int,
+                ordinal: int = 0) -> str:
+    """分节标题：认知序号 + 纯文字标题，只用颜色与粗细区分层级。
 
     原来用整行底色（``p`` 背景）做色条，在长结果里会连成一片灰块，
-    显得拥挤；改成纯文字标题 + 上方留白，页面更干净。
+    显得拥挤；改成纯文字标题 + 上方留白，页面更干净。v28 票据 43 给每个
+    分节标题加一个认知序号（①②③…），帮读者按作者的认知顺序扫读；序号是
+    一个普通 Unicode 字符，不引入 border-radius / flex / 连接线等额外负荷。
     """
+    if ordinal and 1 <= ordinal <= 20:
+        prefix = chr(0x2460 + ordinal - 1) + " "   # ①=U+2460
+    elif ordinal:
+        prefix = f"{ordinal}. "
+    else:
+        prefix = ""
     return (f"<p style=\"color:{theme['accent']}; font-weight:bold; "
             f"font-size:{font_size + 1}px; margin:10px 0 2px;\">"
-            f"{html.escape(label, quote=False)}</p>")
+            f"{prefix}{html.escape(label, quote=False)}</p>")
 
 
 def _cell(text: str, theme: dict, *, head: bool = False) -> str:
@@ -430,10 +492,14 @@ def _render_markdown(text: str, theme: dict, font_size: int) -> str:
 
 
 def _render_text_block(text: str, theme: dict, font_size: int) -> str:
-    """多行纯文本：优先 Markdown 结构化渲染。"""
+    """多行纯文本：Markdown 表格 > 代码块 > Markdown 结构化渲染。"""
     table = _parse_markdown_table(text.split("\n"))
     if table is not None:
         return _html_table(table[0], table[1], theme)
+    # 无围栏的多行源码（模型常把代码直接塞进字符串字段）走 <pre>，
+    # 否则整段代码挤在普通段落里，美观与可读性都差。
+    if _looks_like_code(text):
+        return "<pre>" + html.escape(text, quote=False) + "</pre>"
     return _render_markdown(text, theme, font_size)
 
 
@@ -454,6 +520,20 @@ def _looks_like_code(text: str) -> bool:
     return len(lines) >= 2 and bool(CODE_HINT.match(lines[0]))
 
 
+# 圈号序列：①②③④⑤…（Unicode U+2460 起）。结构字段常被模型写成纯字符串
+# "① ... ② ... ③ ... ④ ..."，需要拆成逐条列表而不是挤成一段。
+_CIRCLED_RE = re.compile(r'(?=[①②③④⑤⑥⑦⑧⑨⑩])')
+
+
+def _split_circled_block(text: str) -> list[str] | None:
+    """若文本是「① … ② … ③ …」的圈号连写，拆成逐条；否则返回 None。"""
+    parts = [p.strip() for p in _CIRCLED_RE.split(text) if p.strip()]
+    # 至少 3 条、且每条都以圈号开头，才认为是分点段落（避免误拆正文里偶尔的①）
+    if len(parts) >= 3 and all(p[0] in "①②③④⑤⑥⑦⑧⑨⑩" for p in parts):
+        return parts
+    return None
+
+
 def _scalar(value, theme: dict, font_size: int) -> str:
     if value is None:
         return f"<span style='color:{theme['muted']};'>—</span>"
@@ -463,11 +543,17 @@ def _scalar(value, theme: dict, font_size: int) -> str:
     if _looks_like_code(raw):
         if "\n" in raw:
             return (f"<pre style='background-color:{theme['chip']};'>"
-                    f"{html.escape(raw, quote=False)}</pre>")
+                    f"{highlight_code(raw, theme)}</pre>")
         # 单行必须能折行：<pre> 在表格单元格里会把表撑得极宽，看起来就是空白
         return (f"<span style='background-color:{theme['chip']}; "
-                f"font-family:monospace;'>{html.escape(raw, quote=False)}</span>")
+                f"font-family:monospace;'>{highlight_code(raw, theme)}</span>")
     text = latex_to_unicode(raw)
+    # 纯字符串里的「① … ② … ③ …」分点段落 → 拆成逐条列表（结构字段常见）
+    circled = _split_circled_block(text)
+    if circled is not None:
+        items = "".join(
+            f"<li>{html.escape(p, quote=False)}</li>" for p in circled)
+        return f"<ul>{items}</ul>"
     if "\n" in text:
         return _render_text_block(text, theme, font_size)
     # 整个字段只有一条独立公式：包成段落，让 _apply_math 走居中分支
@@ -498,6 +584,14 @@ def _table(rows: list[dict], font_size: int, theme: dict) -> str:
     return f"<table><tr>{head}</tr>{body}</table>"
 
 
+# 叙事字段：字符串数组时逐条分行渲染为 <ul><li>，不做成一行 chip 标签。
+# 这些字段的每一项都是一句完整说明（带 ①②③ 序号），挤成 chip 会连成一片。
+# 注意：examples/phrases 这类「短标签」不在此列，它们走 chip 更合适。
+_LIST_FIELDS = frozenset({"structure", "derivation", "behavior", "applications",
+                          "read_aloud", "meaning", "usage_criteria",
+                          "failure_conditions", "key_points"})
+
+
 def _render_value(key: str, value, font_size: int, depth: int,
                   theme: dict) -> str:
     if isinstance(value, dict):
@@ -513,7 +607,8 @@ def _render_value(key: str, value, font_size: int, depth: int,
         if all(isinstance(item, dict) for item in value):
             return _table(value, font_size, theme)
         if all(not isinstance(item, (dict, list)) for item in value) \
-                and all(len(str(item)) <= 24 for item in value):
+                and all(len(str(item)) <= 24 for item in value) \
+                and key not in _LIST_FIELDS:
             return " ".join(
                 f"<span style='background-color:{theme['chip']}; "
                 f"color:{theme['accent']}; padding:1px 6px;'>&nbsp;"
@@ -523,6 +618,10 @@ def _render_value(key: str, value, font_size: int, depth: int,
             f"<li>{_render_value('', item, font_size, depth + 1, theme)}</li>"
             for item in value[:24])
         return f"<ul>{items}</ul>"
+    # 代码字段名（表格单元格里的 code/input 等）→ 高亮且绝不过 latex_to_unicode，
+    # 否则 quick_sort 会被改成 quick_(s)ort。
+    if isinstance(value, str) and key in _CODE_FIELD_KEYS:
+        return highlight_code(value, theme)
     return _scalar(value, theme, font_size)
 
 
@@ -564,17 +663,28 @@ def _merge_dash_fields(data, text: str) -> bool:
 _JSON_ESCAPES = frozenset('"\\/bfnrt')
 
 
+_BARE_KEY_RE = re.compile(
+    r'(?m)^([ \t]*)([A-Za-z_][A-Za-z_0-9]*)([ \t]*:[ \t]*(?:"|\[|\{|\d|true|false|null))')
+
+
 def _repair_json(text: str) -> str:
     """把「几乎合法」的 JSON 修成合法 JSON。
 
-    主要治两个病，都只在解析已经失败时调用：
+    主要治三个病，都只在解析已经失败时调用：
 
+    - **裸键名**：模型偶尔把 ``description: "..."`` 的键名引号漏掉，
+      整段就解析失败。只在行首（对象成员位置）补引号，不碰字符串内容。
     - **非法转义**：公式里 ``\\cap`` / ``\\mathbb`` / ``\\subset`` 被模型写成
       单个反斜杠（``\\c`` 不是合法 JSON 转义），一处写错整段就解析失败。
       这里把非法转义补成 ``\\\\``，已合法的转义原样保留，LaTeX 语义不变。
     - **截断**：返回被 max_tokens 截断时补上未闭合的字符串与括号，尽量救回
       已经写出来的字段，而不是把整段源码贴给用户。
     """
+    # v30：先补裸键名（description: "..." → "description": "..."）。
+    # 只匹配行首缩进后的标识符+冒号，且冒号后是合法 JSON 值起点；
+    # 已带引号的合法键（以 " 开头）不会被匹配。
+    text = _BARE_KEY_RE.sub(
+        lambda m: f'{m.group(1)}"{m.group(2)}"{m.group(3)}', text)
     out: list[str] = []
     depth: list[str] = []
     in_str = False
@@ -659,6 +769,7 @@ def _extract_json(text: str):
         while start >= 0 and attempts < 8:
             attempts += 1
             depth, in_str, escaped = 0, False, False
+            need_next_start = False
             for i in range(start, len(cleaned)):
                 ch = cleaned[i]
                 if in_str:
@@ -678,24 +789,43 @@ def _extract_json(text: str):
                     if depth == 0:
                         chunk = cleaned[start:i + 1]
                         tail = cleaned[i + 1:]
-                        if _looks_like_json_tail(cleaned[:start]):
-                            # 前面还有 JSON，说明这是内层节点（如 structure
-                            # 的第一项），不是答案，别当答案渲染。
-                            break
                         try:
-                            return (json.loads(chunk),
-                                    (cleaned[:start], tail))
+                            parsed = json.loads(chunk)
                         except (ValueError, TypeError):
+                            # 说明文字里的公式也含 {…}（如 e^{λx}），这个
+                            # { 不是 JSON 起点；换下一个起点再试。
+                            need_next_start = True
                             break
-            start = cleaned.find(opener, start + 1)
+                        # v30：先解析成功再判断内层节点。原逻辑先用
+                        # _looks_like_json_tail(前缀) 拦截，但前缀里的公式
+                        # {λx} 会误触发，导致真 JSON 永远轮不到解析。
+                        # 只在解析出来不是「完整答案对象」时才当内层节点跳过。
+                        if (_looks_like_json_tail(cleaned[:start])
+                                and not (isinstance(parsed, dict)
+                                         and "query_type" in parsed)):
+                            break
+                        return (parsed, (cleaned[:start], tail))
+            start = cleaned.find(opener, start + 1) if need_next_start or depth != 0 else -1
     return None, None
 
 
-def _render_data(data, theme: dict, font_size: int, badge: str) -> list[str]:
+def _render_data(data, theme: dict, font_size: int, badge: str,
+                 query_text: str = "") -> list[str]:
     out: list[str] = []
     if isinstance(data, dict):
-        tag = badge or str(data.get("query_type") or "")
-        title = latex_to_unicode(str(data.get("title") or "")).strip()
+        raw_title = str(data.get("title") or "")
+        title = latex_to_unicode(raw_title).strip()
+        # 右上查询气泡(用户消息,左对齐)已显示所查内容 → 结果页 title 若与之
+        # 相同就不再显示左下大标题（双标题）。规范化比较：去公式定界符、
+        # 去空白、统一 Unicode 数学符号。用 raw_title（未转换的原始值）比较，
+        # 避免 title 被二次 latex_to_unicode 转换导致与 query_text 不等。
+        def _norm(s: str) -> str:
+            return re.sub(r"\s+", "", latex_to_unicode(
+                strip_math_delimiters(s))).lower()
+        title_is_dup = bool(query_text and raw_title.strip()
+                            and _norm(raw_title) == _norm(query_text))
+        if title_is_dup:
+            title = ""
         if title and len(title) <= 60:
             if _MATH_BLOCK_LINE_RE.match(title):
                 # 标题本身就是一条独立公式：不套 <h3>，交给 _apply_math 居中
@@ -704,13 +834,19 @@ def _render_data(data, theme: dict, font_size: int, badge: str) -> list[str]:
                 out.append(f"<h3>{html.escape(title, quote=False)}</h3>")
             skip = {"title", "query_type"}
         else:
-            out.append("<h3>解释结果</h3>")
-            skip = {"query_type"}       # 超长 title 按正文渲染，不再顶着「标题」标签
-        if tag:
+            # 无 title/超长 title/与查询重复：不画任何标题（无「解释结果」占位）。
+            # 超长 title 仍按正文渲染；重复的 title 字段直接跳过。
+            out.append("<h3 style='margin:0;'></h3>")
+            skip = {"title", "query_type"} if title_is_dup else {"query_type"}
+        # v30：不再画 query_type 英文标签（latex/english_word/chinese…）。
+        # 标题已经是查询主体，标签冗余且是英文；FIELD_LABELS 虽有映射，但这里
+        # 直接用原始值画 chip，用户看到的是刺眼的英文。tag 参数（外部徽章）保留。
+        if badge:
             out.append(
                 f"<p style='margin:0 0 8px;'><span style='"
                 f"background-color:{theme['chip']}; color:{theme['accent']}; "
-                f"padding:2px 8px;'>{html.escape(tag, quote=False)}</span></p>")
+                f"padding:2px 8px;'>{html.escape(badge, quote=False)}</span></p>")
+        ordinal = 0
         for key, value in data.items():
             if key in skip or _is_blank(value):
                 continue          # 模型没填的字段不该画成一屏空行
@@ -718,19 +854,26 @@ def _render_data(data, theme: dict, font_size: int, badge: str) -> list[str]:
             if key == "title":
                 out.append("<div class='card'>" + body + "</div>")
                 continue
+            ordinal += 1
             out.append(
-                "<div class='card'>" + _field_head(_label(str(key)), theme, font_size)
+                "<div class='card'>" + _field_head(_label(str(key)), theme,
+                                                   font_size, ordinal)
                 + f"<div style='margin:0 0 8px 8px;'>{body}</div></div>")
     else:
-        out.append("<h3>解释结果</h3>")
+        out.append("<h3 style='margin:0;'></h3>")
         out.append("<div class='card'>"
                    + _render_value("", data, font_size, 0, theme) + "</div>")
     return out
 
 
 def render_json_result(raw_text: str, *, font_size: int = 14,
-                       dark: bool = False, badge: str = "") -> str:
-    """把模型返回的任意内容渲染成完整卡片 HTML。"""
+                       dark: bool = False, badge: str = "",
+                       query_text: str = "") -> str:
+    """把模型返回的任意内容渲染成完整卡片 HTML。
+
+    query_text 是查询框已显示的所查内容（票据39）；传入时结果页 title
+    若与它相同就不再重复显示（1C）。
+    """
     theme = _theme(dark)
     css = _css(theme, font_size)
     cleaned = clean_output(raw_text or "")
@@ -745,7 +888,7 @@ def render_json_result(raw_text: str, *, font_size: int = 14,
             fringes = None      # 已经并进结构化结果，不再重复贴一遍原文
     out = [css]
     if data is not None:
-        out.extend(_render_data(data, theme, font_size, badge))
+        out.extend(_render_data(data, theme, font_size, badge, query_text))
     else:
         if cleaned.lstrip().startswith(("{", "[")):
             # 修复也没救回来的 JSON：明确告诉用户这是原文，别让人误当结论
@@ -754,7 +897,7 @@ def render_json_result(raw_text: str, *, font_size: int = 14,
                 f"color:{theme['warning_text']}; padding:4px 8px; "
                 f"font-size:{max(9, font_size - 2)}px;'>"
                 "模型返回的内容不是完整 JSON，下面按原文展示。</p>")
-        out.append("<h3>解释结果</h3>")
+        out.append("<h3 style='margin:0;'></h3>")
         out.append("<div class='card'>"
                    + _render_markdown(cleaned, theme, font_size) + "</div>")
     if fringes:
@@ -765,6 +908,14 @@ def render_json_result(raw_text: str, *, font_size: int = 14,
                    if '"query_type"' not in x
                    and not _looks_like_json_tail(x)]
         note = " ".join(visible)
+        # v30 治重复：模型常在 JSON 前先写一遍查询主体（标题/词/公式），
+        # 这段 fringes 与 title 重复时不再贴出——只保留正文里的新信息。
+        title_raw = str((data or {}).get("title") or "").strip()
+        if title_raw and note:
+            title_norm = re.sub(r"\s+", "", latex_to_unicode(title_raw))
+            note_norm = re.sub(r"\s+", "", latex_to_unicode(note))
+            if note_norm and (note_norm == title_norm or title_norm in note_norm):
+                note = ""
         if note:
             out.append(
                 f"<p style='color:{theme['muted']}; "

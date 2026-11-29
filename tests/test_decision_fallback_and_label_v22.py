@@ -88,8 +88,8 @@ class TestFallbackBehavior(unittest.TestCase):
 
     def test_fallback_notice_only_for_short_decision_failure(self):
         """边界守卫：本地来源 / 中段 / 图片都不触发回退提示（RED 阶段即绿）。"""
-        # 本地来源
-        local = load_defaults()
+        # 本地来源（显式构造：固件默认已是 decision_model，这里要测的是本地分支）
+        local = settings_mod.load_settings({"short_classifier_source": "local_classifier"})
         env = InputEnvelope.for_text("NaCl")
         policy = preflight(env, local)
         with patch.object(gateway_mod, "request_route",
