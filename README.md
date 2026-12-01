@@ -4,7 +4,7 @@
   <p><strong>复制一段内容，先看清它是什么，再让 AI 按你想要的角度讲清楚。</strong></p>
   <p>装在电脑上的「智能词典」· 会先判断内容类型，再选解释方式 · 本地优先</p>
   <p>
-    <a href="https://github.com/yzbjxh888/clip-llm/releases"><img src="https://img.shields.io/badge/version-0.2.46-7aa7ff" alt="version"></a>
+    <a href="https://github.com/yzbjxh888/clip-llm/releases"><img src="https://img.shields.io/badge/version-0.2.57-7aa7ff" alt="version"></a>
     <img src="https://img.shields.io/badge/python-3.10%2B-green" alt="python">
     <img src="https://img.shields.io/badge/platform-linux-orange" alt="platform">
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license"></a>

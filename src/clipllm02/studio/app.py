@@ -564,6 +564,20 @@ class StudioApp(QObject):
             self._diag("error", where="on_category", exc=type(exc).__name__)
 
     # -- 第二层 ------------------------------------------------------------
+    def _section_labels_for_tab(self, tab) -> dict[str, str]:
+        """结果页标题跟随当前模板 sections 的【】文字，未配置时返回空。"""
+        try:
+            from .json_render import section_label_map
+            selection = getattr(tab, "last_selection", None) or {}
+            intent = (self.settings.intent(str(selection.get("intent_id") or ""))
+                      if selection.get("intent_id") else None)
+            route_id = (str(getattr(intent, "primary_route", "") or "")
+                        if intent else "")
+            pack = (self.settings.routes or {}).get(route_id) or {}
+            return section_label_map(pack.get("sections"))
+        except Exception:
+            return {}
+
     def on_intent(self, tab, data: dict) -> None:
         try:
             env = tab.env
@@ -697,7 +711,8 @@ class StudioApp(QObject):
                 tab.show_result(
                     render_json_result(
                         cached, font_size=font_size, dark=dark,
-                        query_text=(tab.env.text if tab.env else "")),
+                        query_text=(tab.env.text if tab.env else ""),
+                        section_labels=self._section_labels_for_tab(tab)),
                     title="解释结果")
                 return
 
@@ -846,7 +861,8 @@ class StudioApp(QObject):
             if result.ok and result.raw:
                 html_text = render_json_result(
                     result.raw, font_size=font_size, dark=dark,
-                    query_text=(tab.env.text if tab.env else ""))
+                    query_text=(tab.env.text if tab.env else ""),
+                    section_labels=self._section_labels_for_tab(tab))
                 was_followup = bool(getattr(tab, "_followup_pending", False))
                 if not was_followup:
                     self.cache.put(key, result.raw)

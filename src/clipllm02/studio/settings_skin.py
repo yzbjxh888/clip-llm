@@ -149,8 +149,10 @@ QLabel#sectionHint {{ color:{s['muted']}; font-size:{TYPO_BODY_SM[0]}px; }}
 QLabel#statusHint {{ color:{s['muted']}; background:transparent;
   border:none; padding:0; font-size:{TYPO_BODY_SM[0]}px; }}
 QLabel#statusHint[tone="error"] {{ color:{s['redact_text']};
-  background:{s['redact_bg']}; border:1px solid {s['redact_border']};
-  border-radius:8px; padding:6px 10px; }}
+  background:{s['redact_bg']}; border:2px solid {s['redact_border']};
+  border-radius:8px; padding:8px 12px;
+  font-size:{TYPO_BODY_MD[0]}px; font-weight:700;
+  min-height:34px; }}
 
 /* 输入控件：细边框浅底卡片，聚焦显示蓝色强调 */
 QLineEdit, QComboBox, QSpinBox, QKeySequenceEdit {{

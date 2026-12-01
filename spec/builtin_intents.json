@@ -3,291 +3,291 @@
   "description": "0.2 出厂意图：查询方式只保留提示词模板未覆盖的侧面；与模板字段重复的条目已删除，单意图类别改为复用完整模板。",
   "intents": [
     {
-      "id": "general.freeform",
-      "label": "自定义",
-      "hint": "直接描述你想要什么，或自己写提示词",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": null,
-      "primary_route": null,
-      "includes": [],
+      "conflict_policy": "primary_wins",
       "default_format": "static",
-      "supported_formats": [
-        "static"
-      ],
-      "order": 10,
       "enabled": true,
       "free_input_only": true,
-      "conflict_policy": "primary_wins",
-      "token_budget": 2000,
-      "prompt_version": "2.0.0",
-      "schema_version": "1.0.0"
-    },
-    {
-      "id": "chem.legacy",
-      "label": "综合化学条目（化学物质模板）",
-      "hint": "直接复用 chem_substance 路由模板",
+      "hint": "直接描述你想要什么，或自己写提示词",
+      "id": "general.freeform",
+      "includes": [],
+      "label": "自定义",
       "modalities": [
         "text",
         "image",
         "mixed"
       ],
-      "applicable": {
-        "feature": "chem_signal",
-        "op": "eq",
-        "value": true
-      },
-      "primary_route": "化学物质",
-      "prompt_override": "",
-      "includes": [],
-      "default_format": "static",
+      "order": 10,
+      "primary_route": null,
+      "prompt_version": "2.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static"
       ],
-      "order": 10,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1400,
-      "prompt_version": "2.0.0",
-      "schema_version": "1.0.0",
-      "use_legacy_template": true
+      "token_budget": 2000
     },
     {
-      "id": "chem.naming",
-      "label": "这个式子该怎么念",
-      "hint": "化学命名规则与逐字符读法",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "chem_signal",
         "op": "eq",
         "value": true
       },
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "直接复用 chem_substance 路由模板",
+      "id": "chem.legacy",
+      "includes": [],
+      "label": "综合化学条目（化学物质模板）",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 10,
+      "primary_route": "化学物质",
+      "prompt_override": "",
+      "prompt_version": "2.0.0",
+      "schema_version": "1.0.0",
+      "supported_formats": [
+        "static"
+      ],
+      "token_budget": 1400,
+      "use_legacy_template": true
+    },
+    {
+      "applicable": {
+        "feature": "chem_signal",
+        "op": "eq",
+        "value": true
+      },
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "hint": "化学命名规则与逐字符读法",
+      "id": "chem.naming",
+      "includes": [],
+      "label": "这个式子该怎么念",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 20,
       "primary_route": "化学物质",
       "prompt_override": "只讲命名与念法，不讲性质。只输出这些字段：\n- title：字符串，式子或物质的简短名称\n- iupac：字符串，IUPAC 名称\n- chinese：字符串，中文系统命名\n- common：数组，字符串，常用俗名\n- readings：数组，每项 {\"part\": \"式子片段，反斜杠双写\", \"reading\": \"怎么念\", \"stress\": \"重音位置\"}\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
-      "default_format": "static",
+      "prompt_version": "3.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static"
       ],
-      "order": 20,
-      "enabled": true,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1200,
-      "prompt_version": "3.0.0",
-      "schema_version": "1.0.0"
+      "token_budget": 1200
     },
     {
-      "id": "chem.reaction",
-      "label": "反应条件与配平",
-      "hint": "典型反应、必要条件与配平方程式",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "chem_signal",
         "op": "eq",
         "value": true
       },
-      "primary_route": "化学物质",
-      "prompt_override": "只讲典型反应，不讲性质。只输出这些字段：\n- title：字符串，物质的简短名称\n- reactions：数组，每项 {\"equation\": \"配平后的方程式，反斜杠双写\", \"conditions\": \"温度/催化剂/溶剂\", \"type\": \"反应类型\"}\n- conservation：字符串，原子守恒核对\n- uncertain：数组，字符串，条件不确定之处，没有给空数组\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
+      "conflict_policy": "primary_wins",
       "default_format": "static",
-      "supported_formats": [
-        "static",
-        "table"
+      "enabled": true,
+      "hint": "典型反应、必要条件与配平方程式",
+      "id": "chem.reaction",
+      "includes": [],
+      "label": "反应条件与配平",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
       ],
       "order": 30,
-      "enabled": true,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1400,
+      "primary_route": "化学物质",
+      "prompt_override": "只讲典型反应，不讲性质。只输出这些字段：\n- title：字符串，物质的简短名称\n- reactions：数组，每项 {\"equation\": \"配平后的方程式，反斜杠双写\", \"conditions\": \"温度/催化剂/溶剂\", \"type\": \"反应类型\"}\n- conservation：字符串，原子守恒核对\n- uncertain：数组，字符串，条件不确定之处，没有给空数组\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
       "prompt_version": "3.0.0",
-      "schema_version": "1.0.0"
+      "schema_version": "1.0.0",
+      "supported_formats": [
+        "static",
+        "table"
+      ],
+      "token_budget": 1400
     },
     {
-      "id": "chem.compare",
-      "label": "和相近物质怎么区分",
-      "hint": "组成、性质与用途的对照",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "chem_signal",
         "op": "eq",
         "value": true
       },
-      "primary_route": "化学物质",
-      "prompt_override": "只做物质辨析，不解释该物质本身。只输出这些字段：\n- title：字符串，物质的简短名称\n- contrasts：数组，每项 {\"substance\": \"相近物质\", \"composition\": \"组成差异\", \"structure\": \"结构差异\", \"property\": \"关键性质差异\"}\n- criterion：字符串，可判定的区分条件\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
-      "default_format": "table",
-      "supported_formats": [
-        "static",
-        "table"
-      ],
-      "order": 40,
-      "enabled": true,
       "conflict_policy": "primary_wins",
-      "token_budget": 1400,
-      "prompt_version": "3.0.0",
-      "schema_version": "1.0.0"
-    },
-    {
-      "id": "zh.legacy",
-      "label": "综合中文条目（中文词语模板）",
-      "hint": "复用完整 chinese 路由提示词",
+      "default_format": "table",
+      "enabled": true,
+      "hint": "组成、性质与用途的对照",
+      "id": "chem.compare",
+      "includes": [],
+      "label": "和相近物质怎么区分",
       "modalities": [
         "text",
         "image",
         "mixed"
       ],
+      "order": 40,
+      "primary_route": "化学物质",
+      "prompt_override": "只做物质辨析，不解释该物质本身。只输出这些字段：\n- title：字符串，物质的简短名称\n- contrasts：数组，每项 {\"substance\": \"相近物质\", \"composition\": \"组成差异\", \"structure\": \"结构差异\", \"property\": \"关键性质差异\"}\n- criterion：字符串，可判定的区分条件\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
+      "prompt_version": "3.0.0",
+      "schema_version": "1.0.0",
+      "supported_formats": [
+        "static",
+        "table"
+      ],
+      "token_budget": 1400
+    },
+    {
       "applicable": {
         "feature": "has_cn",
         "op": "eq",
         "value": true
       },
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "复用完整 chinese 路由提示词",
+      "id": "zh.legacy",
+      "includes": [],
+      "label": "综合中文条目（中文词语模板）",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 10,
       "primary_route": "中文词语",
       "prompt_override": "",
-      "includes": [],
-      "default_format": "static",
+      "prompt_version": "2.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static"
       ],
-      "order": 10,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
       "token_budget": 1400,
-      "prompt_version": "2.0.0",
-      "schema_version": "1.0.0",
       "use_legacy_template": true
     },
     {
-      "id": "zh.rewrite",
-      "label": "改写与简化",
-      "hint": "换成更容易懂的说法",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "has_cn",
         "op": "eq",
         "value": true
       },
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "换成更容易懂的说法",
+      "id": "zh.rewrite",
+      "includes": [],
+      "label": "改写与简化",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 20,
       "primary_route": "中文词语",
       "prompt_override": "不改变信息量，把内容改写得更简洁清楚。只输出这些字段：\n- title：字符串，内容的简短标题\n- rewritten：字符串，改写后的完整版本\n- changes：数组，每项 {\"original\": \"原句片段\", \"revised\": \"改写后\", \"reason\": \"修改理由\"}\n- kept：数组，字符串，明确保留未改动的关键信息\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
-      "default_format": "static",
+      "prompt_version": "3.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static"
       ],
-      "order": 20,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
       "token_budget": 1400,
-      "prompt_version": "3.0.0",
-      "schema_version": "1.0.0",
       "use_legacy_template": false
     },
     {
-      "id": "zh.paragraph",
-      "label": "拆解这段论述",
-      "hint": "论点、结构、前提与隐含假设",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "cn_paragraph_shape",
         "op": "eq",
         "value": true
       },
-      "primary_route": "中文段落",
-      "prompt_override": "",
-      "includes": [],
-      "default_format": "static",
-      "supported_formats": [
-        "static",
-        "table"
-      ],
-      "order": 10,
-      "enabled": true,
       "conflict_policy": "primary_wins",
-      "token_budget": 1800,
-      "prompt_version": "2.0.0",
-      "schema_version": "1.0.0",
-      "use_legacy_template": true
-    },
-    {
-      "id": "zh.question",
-      "label": "回答这个问题",
-      "hint": "先给结论，再分点给依据",
+      "default_format": "static",
+      "enabled": true,
+      "hint": "论点、结构、前提与隐含假设",
+      "id": "zh.paragraph",
+      "includes": [],
+      "label": "拆解这段论述",
       "modalities": [
         "text",
         "image",
         "mixed"
       ],
+      "order": 10,
+      "primary_route": "中文段落",
+      "prompt_override": "",
+      "prompt_version": "2.0.0",
+      "schema_version": "1.0.0",
+      "supported_formats": [
+        "static",
+        "table"
+      ],
+      "token_budget": 1800,
+      "use_legacy_template": true
+    },
+    {
       "applicable": {
         "feature": "cn_question",
         "op": "eq",
         "value": true
       },
-      "primary_route": "中文答疑",
-      "prompt_override": "",
-      "includes": [],
-      "default_format": "static",
-      "supported_formats": [
-        "static"
-      ],
-      "order": 10,
-      "enabled": true,
       "conflict_policy": "primary_wins",
-      "token_budget": 1500,
-      "prompt_version": "2.0.0",
-      "schema_version": "1.0.0",
-      "use_legacy_template": true
-    },
-    {
-      "id": "zh.sentence",
-      "label": "这句话在说什么",
-      "hint": "科学意思、专业词与成立依据",
+      "default_format": "static",
+      "enabled": true,
+      "hint": "先给结论，再分点给依据",
+      "id": "zh.question",
+      "includes": [],
+      "label": "回答这个问题",
       "modalities": [
         "text",
         "image",
         "mixed"
       ],
+      "order": 10,
+      "primary_route": "中文答疑",
+      "prompt_override": "",
+      "prompt_version": "2.0.0",
+      "schema_version": "1.0.0",
+      "supported_formats": [
+        "static"
+      ],
+      "token_budget": 1500,
+      "use_legacy_template": true
+    },
+    {
       "applicable": {
         "feature": "cn_sentence_shape",
         "op": "eq",
         "value": true
       },
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "hint": "科学意思、专业词与成立依据",
+      "id": "zh.sentence",
+      "includes": [],
+      "label": "这句话在说什么",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 10,
       "primary_route": "中文句解",
       "prompt_override": "",
-      "includes": [],
-      "default_format": "static",
+      "prompt_version": "2.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static"
       ],
-      "order": 10,
-      "enabled": true,
-      "conflict_policy": "primary_wins",
       "token_budget": 1500,
-      "prompt_version": "2.0.0",
-      "schema_version": "1.0.0",
       "use_legacy_template": true
     },
     {
@@ -472,681 +472,673 @@
       "use_legacy_template": false
     },
     {
-      "id": "en.phrase.legacy",
-      "label": "综合词组解析（英语短语模板）",
-      "hint": "复用完整 en_phrase 路由提示词",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "is_phrase",
         "op": "eq",
         "value": true
       },
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "复用完整 en_phrase 路由提示词",
+      "id": "en.phrase.legacy",
+      "includes": [],
+      "label": "综合词组解析（英语短语模板）",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 10,
       "primary_route": "英语短语",
       "prompt_override": "",
-      "includes": [],
-      "default_format": "static",
+      "prompt_version": "2.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static"
       ],
-      "order": 10,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
       "token_budget": 1400,
-      "prompt_version": "2.0.0",
-      "schema_version": "1.0.0",
       "use_legacy_template": true
     },
     {
-      "id": "en.phrase.register",
-      "label": "语气与正式度",
-      "hint": "口语 / 书面 / 讽刺，哪些场合别用",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "is_phrase",
         "op": "eq",
         "value": true
       },
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "口语 / 书面 / 讽刺，哪些场合别用",
+      "id": "en.phrase.register",
+      "includes": [],
+      "label": "语气与正式度",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 20,
       "primary_route": "英语短语",
       "prompt_override": "只讲语体与正式度，不讲词义。只输出这些字段：\n- title：字符串，词组本身\n- register：字符串，正式度标签（口语/中性/书面/古旧）\n- tone：字符串，语气（褒/贬/中性/讽刺）\n- avoid_when：数组，字符串，不宜使用的场合\n- alternatives：数组，每项 {\"level\": \"正式度\", \"phrase\": \"替换说法\"}\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
-      "default_format": "static",
+      "prompt_version": "3.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static",
         "table"
       ],
-      "order": 20,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
       "token_budget": 1400,
-      "prompt_version": "3.0.0",
-      "schema_version": "1.0.0",
       "use_legacy_template": false
     },
     {
-      "id": "en.phrase.culture",
-      "label": "文化语境与禁忌",
-      "hint": "英语世界里怎么用，中文读者会误用在哪",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "is_phrase",
         "op": "eq",
         "value": true
       },
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "英语世界里怎么用，中文读者会误用在哪",
+      "id": "en.phrase.culture",
+      "includes": [],
+      "label": "文化语境与禁忌",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 30,
       "primary_route": "英语短语",
       "prompt_override": "只讲文化语境与使用禁忌，不讲字面义。只输出这些字段：\n- title：字符串，词组本身\n- context：字符串，社会语境，80 字以内\n- habits：数组，字符串，英语世界里的实际使用习惯\n- pitfalls：数组，每项 {\"scene\": \"场景\", \"risk\": \"中文母语者可能的文化错位或禁忌\"}\n- unverifiable：数组，字符串，无法考证的部分，没有给空数组\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
-      "default_format": "static",
+      "prompt_version": "3.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static",
         "table"
       ],
-      "order": 30,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
       "token_budget": 1400,
-      "prompt_version": "3.0.0",
-      "schema_version": "1.0.0",
       "use_legacy_template": false
     },
     {
-      "id": "en.phrase.trap",
-      "label": "直译陷阱",
-      "hint": "最容易被译错成什么",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "is_phrase",
         "op": "eq",
         "value": true
       },
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "最容易被译错成什么",
+      "id": "en.phrase.trap",
+      "includes": [],
+      "label": "直译陷阱",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 40,
       "primary_route": "英语短语",
       "prompt_override": "只讲直译会错在哪，不讲词义本身。只输出这些字段：\n- title：字符串，词组本身\n- literal_trap：字符串，最容易被直译成的中文，以及为什么错\n- correct：数组，每项 {\"translation\": \"正确译法\", \"context\": \"适用语境\"}\n- similar_traps：数组，每项 {\"phrase\": \"同类易译错的习语\", \"note\": \"错法\"}\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
-      "default_format": "static",
+      "prompt_version": "3.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static",
         "table"
       ],
-      "order": 40,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
       "token_budget": 1400,
-      "prompt_version": "3.0.0",
-      "schema_version": "1.0.0",
       "use_legacy_template": false
     },
     {
-      "id": "en.legacy",
-      "label": "综合词条（英语单词模板）",
-      "hint": "复用完整 en_word 路由提示词",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "is_word",
         "op": "eq",
         "value": true
       },
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "复用完整 en_word 路由提示词",
+      "id": "en.legacy",
+      "includes": [],
+      "label": "综合词条（英语单词模板）",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 10,
       "primary_route": "英语单词",
       "prompt_override": "",
-      "includes": [],
-      "default_format": "static",
+      "prompt_version": "2.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static"
       ],
-      "order": 10,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
       "token_budget": 1400,
-      "prompt_version": "2.0.0",
-      "schema_version": "1.0.0",
       "use_legacy_template": true
     },
     {
-      "id": "en.read",
-      "label": "音标与读法",
-      "hint": "国际音标、音节与重音",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "is_word",
         "op": "eq",
         "value": true
       },
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "hint": "国际音标、音节与重音",
+      "id": "en.read",
+      "includes": [],
+      "label": "音标与读法",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 20,
       "primary_route": "英语单词",
       "prompt_override": "只讲这个词怎么读，不讲词义。只输出这些字段：\n- title：字符串，单词本身\n- phonetic：字符串，国际音标，用斜杠包裹，如 /kənˈstrʌkt/\n- syllables：字符串，音节划分，用连字符连接，如 con-struct\n- stress：字符串，重音位置，一句话说明\n- variants：数组，每项 {\"region\": \"英/美\", \"ipa\": \"音标\"}，无差异给空数组\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
-      "default_format": "static",
+      "prompt_version": "3.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static"
       ],
-      "order": 20,
-      "enabled": true,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1000,
-      "prompt_version": "3.0.0",
-      "schema_version": "1.0.0"
+      "token_budget": 1000
     },
     {
-      "id": "en.synonyms",
-      "label": "近义词辨析",
-      "hint": "和相近词有什么不同",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "is_word",
         "op": "eq",
         "value": true
       },
-      "primary_route": "英语单词",
-      "prompt_override": "挑两三个最易混淆的近义词做对照。只输出这些字段：\n- title：字符串，单词本身\n- contrasts：数组，每项 {\"word\": \"近义词\", \"focus\": \"语义侧重\", \"register\": \"语体\", \"collocation\": \"典型搭配\"}\n- choose_when：数组，每项 {\"use\": \"该用哪个词\", \"condition\": \"可判定的选用条件\"}\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
+      "conflict_policy": "primary_wins",
       "default_format": "table",
-      "supported_formats": [
-        "static",
-        "table"
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "和相近词有什么不同",
+      "id": "en.synonyms",
+      "includes": [],
+      "label": "近义词辨析",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
       ],
       "order": 30,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1400,
+      "primary_route": "英语单词",
+      "prompt_override": "挑两三个最易混淆的近义词做对照。只输出这些字段：\n- title：字符串，单词本身\n- contrasts：数组，每项 {\"word\": \"近义词\", \"focus\": \"语义侧重\", \"register\": \"语体\", \"collocation\": \"典型搭配\"}\n- choose_when：数组，每项 {\"use\": \"该用哪个词\", \"condition\": \"可判定的选用条件\"}\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
       "prompt_version": "3.0.0",
       "schema_version": "1.0.0",
+      "supported_formats": [
+        "static",
+        "table"
+      ],
+      "token_budget": 1400,
       "use_legacy_template": false
     },
     {
-      "id": "en.spelling",
-      "label": "易混拼写与常见错误",
-      "hint": "拼写、词形变化与误用",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "is_word",
         "op": "eq",
         "value": true
       },
-      "primary_route": "英语单词",
-      "prompt_override": "只讲拼写与词形，不讲词义。只输出这些字段：\n- title：字符串，单词本身\n- confusions：数组，每项 {\"wrong\": \"常见错误写法\", \"right\": \"正确写法\", \"why\": \"错因\"}\n- lookalikes：数组，每项 {\"word\": \"易混词\", \"difference\": \"区分要点\"}\n- forms：数组，每项 {\"form\": \"词形变化\", \"note\": \"规则或例外\"}\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
+      "conflict_policy": "primary_wins",
       "default_format": "static",
-      "supported_formats": [
-        "static"
-      ],
-      "order": 40,
       "enabled": true,
       "free_input_only": false,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1400,
-      "prompt_version": "3.0.0",
-      "schema_version": "1.0.0",
-      "use_legacy_template": false
-    },
-    {
-      "id": "general.explain",
-      "label": "通用解释",
-      "hint": "领域不明确时的兜底：说清它是什么、怎么用",
+      "hint": "拼写、词形变化与误用",
+      "id": "en.spelling",
+      "includes": [],
+      "label": "易混拼写与常见错误",
       "modalities": [
         "text",
         "image",
         "mixed"
       ],
+      "order": 40,
+      "primary_route": "英语单词",
+      "prompt_override": "只讲拼写与词形，不讲词义。只输出这些字段：\n- title：字符串，单词本身\n- confusions：数组，每项 {\"wrong\": \"常见错误写法\", \"right\": \"正确写法\", \"why\": \"错因\"}\n- lookalikes：数组，每项 {\"word\": \"易混词\", \"difference\": \"区分要点\"}\n- forms：数组，每项 {\"form\": \"词形变化\", \"note\": \"规则或例外\"}\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
+      "prompt_version": "3.0.0",
+      "schema_version": "1.0.0",
+      "supported_formats": [
+        "static"
+      ],
+      "token_budget": 1400,
+      "use_legacy_template": false
+    },
+    {
       "applicable": null,
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "hint": "领域不明确时的兜底：说清它是什么、怎么用",
+      "id": "general.explain",
+      "includes": [],
+      "label": "通用解释",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 10,
       "primary_route": "通用解析",
       "prompt_override": "",
-      "includes": [],
-      "default_format": "static",
+      "prompt_version": "2.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static",
         "table"
       ],
-      "order": 10,
-      "enabled": true,
-      "conflict_policy": "primary_wins",
       "token_budget": 1400,
-      "prompt_version": "2.0.0",
-      "schema_version": "1.0.0",
       "use_legacy_template": true
     },
     {
-      "id": "general.analogy",
-      "label": "换个领域打比方",
+      "applicable": null,
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "free_input_only": false,
       "hint": "和哪个领域结构相似，类比在哪失效",
+      "id": "general.analogy",
+      "includes": [],
+      "label": "换个领域打比方",
       "modalities": [
         "text",
         "image",
         "mixed"
-      ],
-      "applicable": null,
-      "primary_route": "通用解析",
-      "prompt_override": "只做跨领域类比，不重复解释原内容。只输出这些字段：\n- title：字符串，简短标题\n- analogy：字符串，另一个领域里结构相似的现象\n- mapping：数组，每项 {\"source\": \"原内容要素\", \"target\": \"类比中的对应物\"}\n- breaks：数组，字符串，类比失效的地方\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
-      "default_format": "static",
-      "supported_formats": [
-        "static",
-        "table"
       ],
       "order": 20,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1400,
+      "primary_route": "通用解析",
+      "prompt_override": "只做跨领域类比，不重复解释原内容。只输出这些字段：\n- title：字符串，简短标题\n- analogy：字符串，另一个领域里结构相似的现象\n- mapping：数组，每项 {\"source\": \"原内容要素\", \"target\": \"类比中的对应物\"}\n- breaks：数组，字符串，类比失效的地方\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
       "prompt_version": "3.0.0",
       "schema_version": "1.0.0",
+      "supported_formats": [
+        "static",
+        "table"
+      ],
+      "token_budget": 1400,
       "use_legacy_template": false
     },
     {
-      "id": "general.counterintuitive",
-      "label": "反常识检验",
+      "applicable": null,
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "free_input_only": false,
       "hint": "哪里可能想当然，需要什么证据",
+      "id": "general.counterintuitive",
+      "includes": [],
+      "label": "反常识检验",
       "modalities": [
         "text",
         "image",
         "mixed"
       ],
-      "applicable": null,
+      "order": 30,
       "primary_route": "通用解析",
       "prompt_override": "只做批判性检验，不复述内容。只输出这些字段：\n- title：字符串，简短标题\n- assumptions：数组，每项 {\"claim\": \"想当然的说法\", \"problem\": \"为什么会反直觉或站不住\"}\n- needed_evidence：数组，每项 {\"claim\": \"待检结论\", \"evidence\": \"需要什么证据\"}\n- survive：数组，字符串，经得起检验的部分\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
-      "default_format": "static",
+      "prompt_version": "3.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static",
         "table"
       ],
-      "order": 30,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
       "token_budget": 1400,
-      "prompt_version": "3.0.0",
-      "schema_version": "1.0.0",
       "use_legacy_template": false
     },
     {
-      "id": "image.annotate",
-      "label": "在原图标出关键处",
+      "applicable": null,
+      "conflict_policy": "primary_wins",
+      "default_format": "annotate",
+      "enabled": true,
+      "followup_route": "",
       "hint": "返回坐标框，由本地叠加回原图",
+      "id": "image.annotate",
+      "includes": [],
+      "label": "在原图标出关键处",
       "modalities": [
         "image",
         "mixed"
       ],
-      "applicable": null,
+      "order": 40,
       "primary_route": "图片识别",
       "prompt_override": "请找出图片中的关键内容并返回标注框。严格按 JSON 输出 boxes 数组，每项含 x、y、w、h、label；坐标使用 0 到 1 的归一化值。",
-      "includes": [],
-      "default_format": "annotate",
+      "prompt_version": "2.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static",
         "annotate"
       ],
-      "order": 40,
-      "enabled": true,
-      "conflict_policy": "primary_wins",
       "token_budget": 1400,
-      "prompt_version": "2.0.0",
-      "schema_version": "1.0.0",
-      "use_legacy_template": false,
-      "followup_route": ""
+      "use_legacy_template": false
     },
     {
-      "id": "image.explain",
-      "label": "理解这张图",
+      "applicable": null,
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "followup_route": "",
       "hint": "机制图 / 统计图 / 公式 / 外文：说明、趋势与译文",
+      "id": "image.explain",
+      "includes": [],
+      "label": "理解这张图",
       "modalities": [
         "image",
         "mixed"
-      ],
-      "applicable": null,
-      "primary_route": "图片识别",
-      "prompt_override": "请理解并解释这张图片。只输出一个 JSON 对象，只含有内容的字段；没有内容就省略整个字段，不要输出空值或占位符，也不要把同样的内容再用「- 字段: 值」列一遍。\n- type：图片类型（机制图 / 统计图 / 结构图 / 公式 / 界面截图 / 其他）\n- summary：这张图在讲什么，2-4 句：先说结论，再说结构\n- key_points：数组，3-6 条，每条一句话：图中要素之间怎么关联、这张图想说明什么\n- components：数组，仅当图中确有明确要素划分时给出，每项 {\"name\": \"要素\", \"role\": \"它在图中的位置或作用\"}\n- notes：数组，外文术语的中文对照或无法辨认的部分",
-      "includes": [],
-      "default_format": "static",
-      "supported_formats": [
-        "static"
       ],
       "order": 30,
-      "enabled": true,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1600,
+      "primary_route": "图片识别",
+      "prompt_override": "请理解并解释这张图片。只输出一个 JSON 对象，只含有内容的字段；没有内容就省略整个字段，不要输出空值或占位符，也不要把同样的内容再用「- 字段: 值」列一遍。\n- type：图片类型（机制图 / 统计图 / 结构图 / 公式 / 界面截图 / 其他）\n- summary：这张图在讲什么，2-4 句：先说结论，再说结构\n- key_points：数组，3-6 条，每条一句话：图中要素之间怎么关联、这张图想说明什么\n- components：数组，仅当图中确有明确要素划分时给出，每项 {\"name\": \"要素\", \"role\": \"它在图中的位置或作用\"}\n- notes：数组，外文术语的中文对照或无法辨认的部分",
       "prompt_version": "2.0.0",
       "schema_version": "1.0.0",
-      "use_legacy_template": false,
-      "followup_route": ""
-    },
-    {
-      "id": "image.ocr",
-      "label": "提取图片中的文字",
-      "hint": "OCR：文字与公式转成文本，再进入初判",
-      "modalities": [
-        "image",
-        "mixed"
-      ],
-      "applicable": null,
-      "primary_route": "图片识别",
-      "prompt_override": "请识别图片中的文字和数学公式。公式用 LaTeX 表示，行内公式用 $...$ 包裹，独立公式用 $$...$$ 包裹并单独占一行。保留原有阅读顺序，只返回识别结果，不要添加额外解释。",
-      "includes": [],
-      "default_format": "static",
       "supported_formats": [
         "static"
       ],
-      "order": 10,
-      "enabled": true,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1400,
-      "prompt_version": "2.0.0",
-      "schema_version": "1.0.0",
-      "use_legacy_template": false,
-      "followup_route": "auto"
+      "token_budget": 1600,
+      "use_legacy_template": false
     },
     {
-      "id": "image.table",
-      "label": "提取表格与数据",
-      "hint": "还原行列结构与数值",
+      "applicable": null,
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "followup_route": "auto",
+      "hint": "OCR：文字与公式转成文本，再进入初判",
+      "id": "image.ocr",
+      "includes": [],
+      "label": "提取文字与公式（LaTeX）",
       "modalities": [
         "image",
         "mixed"
       ],
+      "order": 10,
+      "primary_route": "图片识别",
+      "prompt_override": "请识别图片中的文字和数学公式。公式用 LaTeX 表示，行内公式用 $...$ 包裹，独立公式用 $$...$$ 包裹并单独占一行。保留原有阅读顺序，只返回识别结果，不要添加额外解释。",
+      "prompt_version": "2.0.0",
+      "schema_version": "1.0.0",
+      "supported_formats": [
+        "static"
+      ],
+      "token_budget": 1400,
+      "use_legacy_template": false
+    },
+    {
       "applicable": null,
+      "conflict_policy": "primary_wins",
+      "default_format": "table",
+      "enabled": true,
+      "followup_route": "",
+      "hint": "还原行列结构与数值",
+      "id": "image.table",
+      "includes": [],
+      "label": "提取表格与数据",
+      "modalities": [
+        "image",
+        "mixed"
+      ],
+      "order": 20,
       "primary_route": "图片识别",
       "prompt_override": "请提取图片中的表格与数据，还原行列结构与数值。严格按 JSON 输出，不要添加解释。",
-      "includes": [],
-      "default_format": "table",
+      "prompt_version": "2.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static",
         "table"
       ],
-      "order": 20,
-      "enabled": true,
-      "conflict_policy": "primary_wins",
       "token_budget": 1400,
-      "prompt_version": "2.0.0",
-      "schema_version": "1.0.0",
-      "use_legacy_template": false,
-      "followup_route": ""
+      "use_legacy_template": false
     },
     {
-      "id": "math.legacy",
-      "label": "综合公式解析（LaTeX 公式模板）",
-      "hint": "复用完整 latex 路由提示词",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "latex_signal",
         "op": "eq",
         "value": true
       },
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "复用完整 latex 路由提示词",
+      "id": "math.legacy",
+      "includes": [],
+      "label": "综合公式解析（LaTeX 公式模板）",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 10,
       "primary_route": "LaTeX 公式",
       "prompt_override": "",
-      "includes": [],
-      "default_format": "static",
+      "prompt_version": "2.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static"
       ],
-      "order": 10,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
       "token_budget": 1400,
-      "prompt_version": "2.0.0",
-      "schema_version": "1.0.0",
       "use_legacy_template": true
     },
     {
-      "id": "math.read",
-      "label": "逐项读这个式子",
-      "hint": "符号、上下标与算子的念法",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "latex_signal",
         "op": "eq",
         "value": true
       },
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "hint": "符号、上下标与算子的念法",
+      "id": "math.read",
+      "includes": [],
+      "label": "逐项读这个式子",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 20,
       "primary_route": "LaTeX 公式",
       "prompt_override": "只讲怎么念，不讲含义、推导或物理意义。只输出这些字段：\n- title：字符串，式子的简短名称\n- symbols：数组，每项 {\"symbol\": \"符号原样，反斜杠双写，如 \\\\psi\", \"reading\": \"口头读法\"}\n- read_aloud：字符串，一整句连贯读法\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
-      "default_format": "static",
+      "prompt_version": "3.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static"
       ],
-      "order": 20,
-      "enabled": true,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1200,
-      "prompt_version": "3.0.0",
-      "schema_version": "1.0.0"
+      "token_budget": 1200
     },
     {
-      "id": "math.derive",
-      "label": "把它推出来",
-      "hint": "从已知条件逐步推到结论",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "latex_signal",
         "op": "eq",
         "value": true
       },
-      "primary_route": "LaTeX 公式",
-      "prompt_override": "从已给式子出发逐步推导，不重复解释符号。只输出这些字段：\n- title：字符串，式子的简短名称\n- derivation：数组，每项 {\"step\": 序号, \"expression\": \"该步结果，反斜杠双写\", \"justification\": \"所用恒等式或定理\", \"condition\": \"成立条件\"}\n- conclusion：字符串，一句话结论\n- caveats：数组，字符串，跳步或近似之处，没有给空数组\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "hint": "从已知条件逐步推到结论",
+      "id": "math.derive",
       "includes": [
         {
+          "as": "推导要点",
           "route_id": "通用解析",
           "sections": [
             "key_points"
-          ],
-          "as": "推导要点"
+          ]
         }
       ],
-      "default_format": "static",
-      "supported_formats": [
-        "static"
-      ],
-      "order": 30,
-      "enabled": true,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1700,
-      "prompt_version": "3.0.0",
-      "schema_version": "1.0.0"
-    },
-    {
-      "id": "math.dimension",
-      "label": "量纲与适用条件",
-      "hint": "量纲是否自洽、前提是什么",
+      "label": "把它推出来",
       "modalities": [
         "text",
         "image",
         "mixed"
       ],
+      "order": 30,
+      "primary_route": "LaTeX 公式",
+      "prompt_override": "从已给式子出发逐步推导，不重复解释符号。只输出这些字段：\n- title：字符串，式子的简短名称\n- derivation：数组，每项 {\"step\": 序号, \"expression\": \"该步结果，反斜杠双写\", \"justification\": \"所用恒等式或定理\", \"condition\": \"成立条件\"}\n- conclusion：字符串，一句话结论\n- caveats：数组，字符串，跳步或近似之处，没有给空数组\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
+      "prompt_version": "3.0.0",
+      "schema_version": "1.0.0",
+      "supported_formats": [
+        "static"
+      ],
+      "token_budget": 1700
+    },
+    {
       "applicable": {
         "feature": "latex_signal",
         "op": "eq",
         "value": true
       },
+      "conflict_policy": "primary_wins",
+      "default_format": "table",
+      "enabled": true,
+      "hint": "量纲是否自洽、前提是什么",
+      "id": "math.dimension",
+      "includes": [],
+      "label": "量纲与适用条件",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 40,
       "primary_route": "LaTeX 公式",
       "prompt_override": "只做量纲分析，不做推导。只输出这些字段：\n- title：字符串，式子的简短名称\n- quantities：数组，每项 {\"symbol\": \"符号，反斜杠双写\", \"quantity\": \"物理量\", \"dimension\": \"量纲如 L T^-1\", \"unit\": \"SI 单位\"}\n- consistency：字符串，等号两侧是否自洽的判定与理由\n- conditions：数组，字符串，式子成立的前提\n- failures：数组，字符串，常见失效情形\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
-      "default_format": "table",
+      "prompt_version": "3.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static",
         "table"
       ],
-      "order": 40,
-      "enabled": true,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1400,
-      "prompt_version": "3.0.0",
-      "schema_version": "1.0.0"
+      "token_budget": 1400
     },
     {
-      "id": "math.transforms",
-      "label": "常见变形与恒等式",
-      "hint": "还能写成哪些等价形式",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "latex_signal",
         "op": "eq",
         "value": true
       },
-      "primary_route": "LaTeX 公式",
-      "prompt_override": "给出与原式等价的若干变形，不做逐步推导。只输出这些字段：\n- title：字符串，式子的简短名称\n- transforms：数组，每项 {\"form\": \"等价变形，反斜杠双写\", \"identity\": \"所用恒等式或定理\", \"condition\": \"适用条件\"}\n- notes：数组，字符串，易错或需注意之处\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
+      "conflict_policy": "primary_wins",
       "default_format": "static",
-      "supported_formats": [
-        "static"
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "还能写成哪些等价形式",
+      "id": "math.transforms",
+      "includes": [],
+      "label": "常见变形与恒等式",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
       ],
       "order": 50,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1400,
+      "primary_route": "LaTeX 公式",
+      "prompt_override": "给出与原式等价的若干变形，不做逐步推导。只输出这些字段：\n- title：字符串，式子的简短名称\n- transforms：数组，每项 {\"form\": \"等价变形，反斜杠双写\", \"identity\": \"所用恒等式或定理\", \"condition\": \"适用条件\"}\n- notes：数组，字符串，易错或需注意之处\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
       "prompt_version": "3.0.0",
       "schema_version": "1.0.0",
+      "supported_formats": [
+        "static"
+      ],
+      "token_budget": 1400,
       "use_legacy_template": false
     },
     {
-      "id": "math.numeric",
-      "label": "数值算例",
-      "hint": "代入具体数算一遍",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "latex_signal",
         "op": "eq",
         "value": true
       },
-      "primary_route": "LaTeX 公式",
-      "prompt_override": "只做数值代入，不做符号推导。只输出这些字段：\n- title：字符串，式子的简短名称\n- parameters：数组，每项 {\"symbol\": \"符号，反斜杠双写\", \"value\": \"取值\", \"unit\": \"单位\", \"reason\": \"取值合理性\"}\n- steps：数组，每项 {\"step\": 序号, \"calculation\": \"该步算式，反斜杠双写\", \"result\": \"中间结果\"}\n- result：字符串，最终值与单位\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
+      "conflict_policy": "primary_wins",
       "default_format": "static",
-      "supported_formats": [
-        "static"
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "代入具体数算一遍",
+      "id": "math.numeric",
+      "includes": [],
+      "label": "数值算例",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
       ],
       "order": 60,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1400,
+      "primary_route": "LaTeX 公式",
+      "prompt_override": "只做数值代入，不做符号推导。只输出这些字段：\n- title：字符串，式子的简短名称\n- parameters：数组，每项 {\"symbol\": \"符号，反斜杠双写\", \"value\": \"取值\", \"unit\": \"单位\", \"reason\": \"取值合理性\"}\n- steps：数组，每项 {\"step\": 序号, \"calculation\": \"该步算式，反斜杠双写\", \"result\": \"中间结果\"}\n- result：字符串，最终值与单位\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
       "prompt_version": "3.0.0",
       "schema_version": "1.0.0",
+      "supported_formats": [
+        "static"
+      ],
+      "token_budget": 1400,
       "use_legacy_template": false
     },
     {
-      "id": "math.intuition",
-      "label": "几何 / 物理直观",
-      "hint": "不看公式也能懂的解释",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "latex_signal",
         "op": "eq",
         "value": true
       },
-      "primary_route": "LaTeX 公式",
-      "prompt_override": "只用类比和图像讲直觉，不写公式推导。只输出这些字段：\n- title：字符串，式子的简短名称\n- idea：字符串，一句话说清这个式子在讲什么\n- analogy：字符串，一个具体可复述的类比或图像\n- implications：数组，字符串，由这个直觉能推出的结论\n- limits：数组，字符串，类比的失效边界\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
+      "conflict_policy": "primary_wins",
       "default_format": "static",
-      "supported_formats": [
-        "static"
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "不看公式也能懂的解释",
+      "id": "math.intuition",
+      "includes": [],
+      "label": "几何 / 物理直观",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
       ],
       "order": 70,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1400,
+      "primary_route": "LaTeX 公式",
+      "prompt_override": "只用类比和图像讲直觉，不写公式推导。只输出这些字段：\n- title：字符串，式子的简短名称\n- idea：字符串，一句话说清这个式子在讲什么\n- analogy：字符串，一个具体可复述的类比或图像\n- implications：数组，字符串，由这个直觉能推出的结论\n- limits：数组，字符串，类比的失效边界\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
       "prompt_version": "3.0.0",
       "schema_version": "1.0.0",
+      "supported_formats": [
+        "static"
+      ],
+      "token_budget": 1400,
       "use_legacy_template": false
     },
     {
-      "id": "math.generalize",
-      "label": "推广与一般化",
-      "hint": "更一般的形式是什么",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "feature": "latex_signal",
         "op": "eq",
         "value": true
       },
-      "primary_route": "LaTeX 公式",
-      "prompt_override": "给出更一般的形式与退化关系，不做推导。只输出这些字段：\n- title：字符串，式子的简短名称\n- general_form：字符串，更一般的形式，反斜杠双写\n- extra_conditions：数组，字符串，推广所需的额外条件\n- special_cases：数组，每项 {\"case\": \"特例\", \"relation\": \"与原式的退化关系\"}\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
+      "conflict_policy": "primary_wins",
       "default_format": "static",
-      "supported_formats": [
-        "static"
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "更一般的形式是什么",
+      "id": "math.generalize",
+      "includes": [],
+      "label": "推广与一般化",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
       ],
       "order": 80,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1400,
+      "primary_route": "LaTeX 公式",
+      "prompt_override": "给出更一般的形式与退化关系，不做推导。只输出这些字段：\n- title：字符串，式子的简短名称\n- general_form：字符串，更一般的形式，反斜杠双写\n- extra_conditions：数组，字符串，推广所需的额外条件\n- special_cases：数组，每项 {\"case\": \"特例\", \"relation\": \"与原式的退化关系\"}\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
       "prompt_version": "3.0.0",
       "schema_version": "1.0.0",
+      "supported_formats": [
+        "static"
+      ],
+      "token_budget": 1400,
       "use_legacy_template": false
     },
     {
-      "id": "physics.distinguish",
-      "label": "与相近量的区别",
-      "hint": "别和哪个量混淆",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "any": [
           {
@@ -1161,31 +1153,31 @@
           }
         ]
       },
-      "primary_route": "LaTeX 公式",
-      "prompt_override": "只做概念辨析，不解释原式。只输出这些字段：\n- title：字符串，被辨析的量或式子的简短名称\n- contrasts：数组，每项 {\"item\": \"相近量\", \"definition\": \"定义差异\", \"unit\": \"单位差异\", \"measurement\": \"测量方式差异\"}\n- criterion：字符串，可判定的区分条件\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
+      "conflict_policy": "primary_wins",
       "default_format": "static",
-      "supported_formats": [
-        "static"
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "别和哪个量混淆",
+      "id": "physics.distinguish",
+      "includes": [],
+      "label": "与相近量的区别",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
       ],
       "order": 90,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
-      "token_budget": 1400,
+      "primary_route": "LaTeX 公式",
+      "prompt_override": "只做概念辨析，不解释原式。只输出这些字段：\n- title：字符串，被辨析的量或式子的简短名称\n- contrasts：数组，每项 {\"item\": \"相近量\", \"definition\": \"定义差异\", \"unit\": \"单位差异\", \"measurement\": \"测量方式差异\"}\n- criterion：字符串，可判定的区分条件\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
       "prompt_version": "3.0.0",
       "schema_version": "1.0.0",
+      "supported_formats": [
+        "static"
+      ],
+      "token_budget": 1400,
       "use_legacy_template": false
     },
     {
-      "id": "physics.evidence",
-      "label": "实验 / 观测依据",
-      "hint": "凭什么相信它",
-      "modalities": [
-        "text",
-        "image",
-        "mixed"
-      ],
       "applicable": {
         "any": [
           {
@@ -1200,20 +1192,28 @@
           }
         ]
       },
+      "conflict_policy": "primary_wins",
+      "default_format": "static",
+      "enabled": true,
+      "free_input_only": false,
+      "hint": "凭什么相信它",
+      "id": "physics.evidence",
+      "includes": [],
+      "label": "实验 / 观测依据",
+      "modalities": [
+        "text",
+        "image",
+        "mixed"
+      ],
+      "order": 100,
       "primary_route": "LaTeX 公式",
       "prompt_override": "只给证据，不做推导。只输出这些字段：\n- title：字符串，关系式或结论的简短名称\n- evidence：数组，每项 {\"experiment\": \"关键实验或观测\", \"method\": \"测量思路\", \"precision\": \"精度或量级\", \"year\": \"年份，未知留空字符串\"}\n- status：字符串，证据强度与局限\n- unverifiable：数组，字符串，无法考证的部分，没有给空数组\n不要输出其它字段；LaTeX 里的反斜杠必须写成 \\\\。",
-      "includes": [],
-      "default_format": "static",
+      "prompt_version": "3.0.0",
+      "schema_version": "1.0.0",
       "supported_formats": [
         "static"
       ],
-      "order": 100,
-      "enabled": true,
-      "free_input_only": false,
-      "conflict_policy": "primary_wins",
       "token_budget": 1400,
-      "prompt_version": "3.0.0",
-      "schema_version": "1.0.0",
       "use_legacy_template": false
     }
   ]

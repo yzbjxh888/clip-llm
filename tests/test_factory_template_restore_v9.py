@@ -58,8 +58,7 @@ IMAGE_PROMPT = (
 GENERIC_PROMPT = (
     "你是通用解析专家，服务于桌面词典。用户输入一段内容（可能是词、句、段落、公式或截图文字），"
     "读者希望能跨学科、多角度理解它。严格按 JSON 输出，禁止代码围栏。用清晰的中文，"
-    "分块给出：它是什么、核心意思、结构或组成、常见用法或例子、必要的背景与来源、"
-    "不同视角下的理解与争议。"
+    "按下方【字段写作要求】逐项填写，字段名与输出契约保持一致。"
 )
 GENERIC_FIELDS = ["title", "what_is_it", "core_meaning", "structure", "examples",
                   "background", "perspectives", "caveats"]

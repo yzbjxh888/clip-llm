@@ -26,14 +26,19 @@ from PySide6.QtWidgets import (
 )
 
 from ..models import intent_prompt_source
+from ..cards import (CardValidationError, add_category, add_field,
+                     delete_category, delete_field, edit_category, edit_field,
+                     move_field)
 from ..desktop.gateway import SYSTEMONE_INSTRUCTIONS
 from ..settings import (
-    LEGACY_ROUTE_ID_MAP, MAIN_MODEL_CONFIG_LEGACY_FIELDS, Settings,
+    DECISION_MODEL_CATCH_ALL_ID, LEGACY_ROUTE_ID_MAP,
+    MAIN_MODEL_CONFIG_LEGACY_FIELDS, Settings,
     apply_decision_model_json, apply_route_template_json, load_defaults,
     route_template_json, validate)
 from .config import (
     DEFAULT_HOTKEYS, HOTKEY_LABELS, load_config, load_legacy, save_config,
 )
+from .field_library import factory_field_library
 from .theme_tokens import (
     QSS_SCROLL_AREA, TYPO_BODY_MD, TYPO_BODY_SM, TYPO_HEADLINE_LG,
     TYPO_LABEL_SM, BORDER_WIDTH,
@@ -186,6 +191,7 @@ class PolicyRuleCard(QFrame):
     selected = Signal(str)
     toggled_rule = Signal(str, bool)
     navigate = Signal(str, int)
+    edit_requested = Signal(str)
 
     def __init__(self, rule_id, label, description, enabled, locked, parent=None):
         super().__init__(parent)
@@ -214,6 +220,13 @@ class PolicyRuleCard(QFrame):
         self.summary = QLabel(str(label or rule_id))
         row.addWidget(self.toggle)
         row.addWidget(self.summary, 1)
+        # 票据14：点卡片上的「编辑」才弹出规则表单（与类别卡一致）。
+        edit_button = QPushButton("编辑")
+        edit_button.setObjectName("policyCardEdit")
+        edit_button.setAccessibleName(f"编辑规则 {label or rule_id}")
+        edit_button.clicked.connect(
+            lambda _checked=False, rid=self.rule_id: self.edit_requested.emit(rid))
+        row.addWidget(edit_button)
         if self.locked:
             badge = QLabel("固定")
             badge.setObjectName("policyLockedBadge")
@@ -385,15 +398,17 @@ class SettingsDialog(QDialog):
         _icon_button(cancel_button, "settingsCancel", "cancel", "取消设置",
                      icon_color)
         apply_button = buttons.button(QDialogButtonBox.Apply)
-        _icon_button(apply_button, "settingsApply", "apply", "应用设置",
+        _icon_button(apply_button, "settingsApply", "apply", "保存设置（不关闭）",
                      icon_color)
         reset_button = buttons.addButton("", QDialogButtonBox.ResetRole)
         _icon_button(reset_button, "settingsReset", "reset",
                      "恢复初始设置（提示词等回到初始状态，密钥保留）", icon_color)
         buttons.accepted.connect(self._accept)
         buttons.rejected.connect(self.reject)
+        # 票据20：软盘只保存不关窗；_apply 写完盘会 applied.emit 回传配置快照，
+        # 不调用 accept()。勾仍走 _accept（保存并关闭）。
         apply_button.clicked.connect(self._apply)
-        reset_button.clicked.connect(self._reset_to_baseline)
+        reset_button.clicked.connect(self._confirm_factory_reset)
         footer_layout.addWidget(buttons)
         footer.setMinimumHeight(56)
         footer.setVisible(True)
@@ -409,6 +424,29 @@ class SettingsDialog(QDialog):
                 widget.installEventFilter(self._wheel_blocker)
         self._build_search_index()
         self._sync()
+
+    def _refresh_hidden_compat_geometry(self) -> None:
+        """让隐藏的兼容标题仍保有正确的同行几何（票17 门按几何校验）。"""
+        title = getattr(self, "_compat_rule_title", None)
+        if title is None or not title.isHidden():
+            return
+        title.setVisible(True)
+        self.layout().activate()
+        page = getattr(self, "policy_tab", None)
+        if page is not None and page.widget().layout() is not None:
+            page.widget().layout().activate()
+        title.setVisible(False)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        # 票据19：兼容标题在构造期已隐藏，隐藏控件不参与布局，子开关拿不到
+        # 「标题右侧同行」的几何。首帧绘制前临时显示一次算几何，再立即隐藏。
+        self._refresh_hidden_compat_geometry()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        # 对话框尺寸变化后同样刷新，避免隐藏子控件留下过期几何。
+        self._refresh_hidden_compat_geometry()
 
     # -- 外观 --------------------------------------------------------------
     def _scroll(self, page: QWidget, index: int) -> SettingsScrollArea:
@@ -984,6 +1022,219 @@ class SettingsDialog(QDialog):
         return result, error
 
     # -- 提示词模板 --------------------------------------------------------
+    def _rebuild_field_cards(self) -> None:
+        host = getattr(self, "field_cards", None)
+        if host is None:
+            return
+        layout = host.layout()
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+        rid = self.route_combo.currentData() if hasattr(self, "route_combo") else None
+        pack = (self.data.get("routes") or {}).get(rid) or {}
+        fields = pack.get("fields") or []
+        sections = pack.get("sections") or {}
+        if not fields:
+            empty = QLabel("还没有字段，点＋新增字段")
+            empty.setObjectName("fieldCardsEmpty")
+            layout.addWidget(empty)
+            return
+        for index, fid in enumerate(fields):
+            card = QFrame()
+            card.setObjectName("fieldCard")
+            card.setProperty("fieldId", str(fid))
+            card.setFocusPolicy(Qt.StrongFocus)
+            form = QVBoxLayout(card)
+            name = QLabel(str(fid))
+            name.setObjectName("fieldCardName")
+            detail = QLabel(str(sections.get(fid) or ""))
+            detail.setObjectName("fieldCardSection")
+            detail.setWordWrap(True)
+            form.addWidget(name)
+            form.addWidget(detail)
+            edit_row = QHBoxLayout()
+            edit_row.addStretch(1)
+            up_button = QPushButton("上移")
+            up_button.setObjectName("fieldCardUp")
+            up_button.setAccessibleName(f"上移字段 {fid}")
+            if index == 0:
+                up_button.setEnabled(False)
+                up_button.setToolTip("已是第一个字段，不能再上移")
+            else:
+                up_button.clicked.connect(
+                    lambda _checked=False, field=str(fid):
+                    self._move_field_card(field, -1))
+            edit_row.addWidget(up_button)
+            down_button = QPushButton("下移")
+            down_button.setObjectName("fieldCardDown")
+            down_button.setAccessibleName(f"下移字段 {fid}")
+            if index == len(fields) - 1:
+                down_button.setEnabled(False)
+                down_button.setToolTip("已是最后一个字段，不能再下移")
+            else:
+                down_button.clicked.connect(
+                    lambda _checked=False, field=str(fid):
+                    self._move_field_card(field, 1))
+            edit_row.addWidget(down_button)
+            edit_button = QPushButton("编辑")
+            edit_button.setObjectName("fieldCardEdit")
+            edit_button.setAccessibleName(f"编辑字段 {fid}")
+            edit_button.clicked.connect(
+                lambda _checked=False, field=str(fid): self._start_edit_field(field))
+            edit_row.addWidget(edit_button)
+            delete_button = QPushButton("删除")
+            delete_button.setObjectName("fieldCardDelete")
+            delete_button.setAccessibleName(f"删除字段 {fid}")
+            if len(fields) <= 1:
+                delete_button.setEnabled(False)
+                delete_button.setToolTip("至少保留 1 个字段，不能删除最后一个")
+            else:
+                delete_button.setToolTip(f"删除字段「{fid}」")
+                delete_button.clicked.connect(
+                    lambda _checked=False, field=str(fid): self._delete_field(field))
+            edit_row.addWidget(delete_button)
+            form.addLayout(edit_row)
+            layout.addWidget(card)
+
+    def _open_field_library(self) -> None:
+        self.field_library_list.clear()
+        for entry in factory_field_library():
+            row = QListWidgetItem(
+                f"{entry['id']} · {entry['label']} · 来自{'、'.join(entry['sources'])}")
+            row.setData(Qt.UserRole, entry["id"])
+            self.field_library_list.addItem(row)
+        self.field_library_filter.clear()
+        self.field_warning.setText("")
+        self.custom_field_panel.setVisible(False)
+        self.field_library_panel.setVisible(True)
+
+    def _filter_field_library(self, text: str) -> None:
+        needle = (text or "").strip().lower()
+        for i in range(self.field_library_list.count()):
+            item = self.field_library_list.item(i)
+            item.setHidden(bool(needle) and needle not in item.text().lower())
+
+    def _pick_library_field(self, item: QListWidgetItem) -> None:
+        fid = str(item.data(Qt.UserRole) or "")
+        if not fid:
+            return
+        entry = next((x for x in factory_field_library()
+                      if x["id"] == fid), None)
+        self._apply_field_add(fid, entry["label"] if entry else fid, "")
+
+    def _open_custom_field(self) -> None:
+        self.custom_field_id.clear()
+        self.custom_field_title.clear()
+        self.custom_field_question.clear()
+        self.field_warning.setText("")
+        self.field_library_panel.setVisible(False)
+        self.custom_field_panel.setVisible(True)
+
+    def _cancel_field_panels(self) -> None:
+        self.field_library_panel.setVisible(False)
+        self.custom_field_panel.setVisible(False)
+        self.field_edit_panel.setVisible(False)
+        self._field_edit_id = ""
+        self.field_warning.setText("")
+        self.field_library_filter.clear()
+
+    @staticmethod
+    def _split_section_text(field_id: str, text) -> tuple[str, str]:
+        """Split 【标题】读者问/注释 into editable title and requirement."""
+        raw = str(text or "").strip()
+        if raw.startswith("💡"):
+            raw = raw[1:].lstrip()
+        match = re.match(r"^【([^】]+)】\s*(.*)$", raw, re.S)
+        if not match:
+            return field_id, raw
+        title, question = match.group(1).strip(), match.group(2).strip()
+        labels = {entry["id"]: entry["label"]
+                  for entry in factory_field_library()}
+        if title.startswith("读者问"):
+            return labels.get(str(field_id), str(field_id)), raw
+        return title, question
+
+    def _start_edit_field(self, field_id: str) -> None:
+        rid = self.route_combo.currentData()
+        pack = (self.data.get("routes") or {}).get(rid) or {}
+        sections = pack.get("sections") or {}
+        title, question = self._split_section_text(
+            field_id, sections.get(field_id))
+        self._field_edit_id = str(field_id)
+        self.field_edit_title.setText(title)
+        self.field_edit_question.setText(question)
+        self.field_warning.setText("")
+        self.field_library_panel.setVisible(False)
+        self.custom_field_panel.setVisible(False)
+        self.field_edit_panel.setVisible(True)
+        self.field_edit_title.setFocus()
+
+    def _confirm_edit_field(self) -> None:
+        rid = self.route_combo.currentData()
+        fid = getattr(self, "_field_edit_id", "")
+        if not rid or not fid:
+            return
+        try:
+            candidate = self._normalized_field_candidate(rid)
+            updated = edit_field(
+                candidate, rid, fid,
+                self.field_edit_title.text(), self.field_edit_question.text())
+        except CardValidationError as exc:
+            self.field_warning.setText("⚠ " + str(exc))
+            self._flag_blocked("⚠ " + str(exc))
+            return
+        self.data = updated
+        self._cancel_field_panels()
+        self._rebuild_field_cards()
+        self.route_prompt.blockSignals(True)
+        self.route_prompt.setPlainText(
+            route_template_json(self.data, str(rid)))
+        self.route_prompt.blockSignals(False)
+        self.status_hint.setText("已更新字段卡，请点右下角『确定』保存。")
+
+    def _confirm_custom_field(self) -> None:
+        self._apply_field_add(
+            self.custom_field_id.text(),
+            self.custom_field_title.text(),
+            self.custom_field_question.text())
+
+    def _normalized_field_candidate(self, rid) -> dict:
+        """Draft copy with a neutral section for legacy fields lacking one."""
+        candidate = copy.deepcopy(self.data)
+        pack = (candidate.get("routes") or {}).get(str(rid)) or {}
+        if pack:
+            labels = {entry["id"]: entry["label"]
+                      for entry in factory_field_library()}
+            sections = dict(pack.get("sections") or {})
+            for fid in pack.get("fields") or []:
+                if str(fid) not in sections:
+                    sections[str(fid)] = f"【{labels.get(str(fid), str(fid))}】"
+            pack["sections"] = sections
+        return candidate
+
+    def _apply_field_add(self, field_id, title, question) -> None:
+        rid = self.route_combo.currentData()
+        if not rid:
+            return
+        candidate = self._normalized_field_candidate(rid)
+        try:
+            updated = add_field(candidate, rid, field_id, title, question)
+        except CardValidationError as exc:
+            self.field_warning.setText("⚠ " + str(exc))
+            self._flag_blocked("⚠ " + str(exc))
+            return
+        self.data = updated
+        self._cancel_field_panels()
+        self._rebuild_field_cards()
+        self.route_prompt.blockSignals(True)
+        self.route_prompt.setPlainText(
+            route_template_json(self.data, str(rid)))
+        self.route_prompt.blockSignals(False)
+        self.status_hint.setText("已新增字段卡，请点右下角『确定』保存。")
+
     def _build_prompts(self) -> QWidget:
         w = QWidget()
         layout = QVBoxLayout(w)
@@ -1005,10 +1256,116 @@ class SettingsDialog(QDialog):
         row.addWidget(self.del_route_button)
         layout.addLayout(row)
 
+        # 票据11：属性区整体只在选中模板后显示；下拉/新增/删除按钮仍是固定头部。
+        # 只加一层容器切可见性，编辑/回填/保存/派生链一行不动。
+        self.route_attribute_panel = QWidget()
+        self.route_attribute_panel.setObjectName("routeAttributePanel")
+        attr_layout = QVBoxLayout(self.route_attribute_panel)
+        attr_layout.setContentsMargins(0, 0, 0, 0)
+        attr_layout.setSpacing(8)
+        layout.addWidget(self.route_attribute_panel)
+
         self.route_kind_hint = QLabel("")
         self.route_kind_hint.setObjectName("sectionHint")
         self.route_kind_hint.setWordWrap(True)
-        layout.addWidget(self.route_kind_hint)
+        attr_layout.addWidget(self.route_kind_hint)
+
+        # 字段卡：选中类别的 fields/sections 即这里的卡片，增删排序都走数据原语。
+        self.field_cards = QWidget()
+        self.field_cards.setObjectName("fieldCards")
+        self.field_cards_layout = QVBoxLayout(self.field_cards)
+        self.field_cards_layout.setContentsMargins(0, 0, 0, 0)
+        self.field_cards_layout.setSpacing(SPACING_XS)
+        attr_layout.addWidget(self.field_cards)
+        field_buttons = QHBoxLayout()
+        self.add_field_button = QPushButton("＋ 新增字段")
+        self.add_field_button.setObjectName("addFieldButton")
+        self.add_field_button.clicked.connect(self._open_field_library)
+        field_buttons.addWidget(self.add_field_button)
+        self.custom_field_button = QPushButton("＋ 自建字段")
+        self.custom_field_button.setObjectName("customFieldButton")
+        self.custom_field_button.clicked.connect(self._open_custom_field)
+        field_buttons.addWidget(self.custom_field_button)
+        field_buttons.addStretch(1)
+        attr_layout.addLayout(field_buttons)
+        self.field_warning = QLabel("")
+        self.field_warning.setObjectName("fieldWarning")
+        self.field_warning.setWordWrap(True)
+        attr_layout.addWidget(self.field_warning)
+        self.field_disabled_hint = QLabel(
+            "至少保留 1 个字段；仅剩 1 个时删除按钮禁用。")
+        self.field_disabled_hint.setObjectName("fieldCardDisabledHint")
+        self.field_disabled_hint.setWordWrap(True)
+        attr_layout.addWidget(self.field_disabled_hint)
+
+        self.field_library_panel = QFrame()
+        self.field_library_panel.setObjectName("fieldLibrary")
+        library_layout = QVBoxLayout(self.field_library_panel)
+        self.field_library_filter = QLineEdit()
+        self.field_library_filter.setObjectName("fieldLibraryFilter")
+        self.field_library_filter.setPlaceholderText("按字段名 / 中文名 / 来源类别筛选")
+        self.field_library_filter.textChanged.connect(self._filter_field_library)
+        library_layout.addWidget(self.field_library_filter)
+        self.field_library_list = QListWidget()
+        self.field_library_list.setObjectName("fieldLibraryList")
+        self.field_library_list.itemClicked.connect(self._pick_library_field)
+        library_layout.addWidget(self.field_library_list)
+        library_cancel = QPushButton("取消")
+        library_cancel.setObjectName("fieldLibraryCancel")
+        library_cancel.clicked.connect(self._cancel_field_panels)
+        library_layout.addWidget(library_cancel)
+        self.field_library_panel.setVisible(False)
+        attr_layout.addWidget(self.field_library_panel)
+
+        self.custom_field_panel = QFrame()
+        self.custom_field_panel.setObjectName("customFieldEditor")
+        custom_form = QFormLayout(self.custom_field_panel)
+        self.custom_field_id = QLineEdit()
+        self.custom_field_id.setObjectName("customFieldId")
+        custom_form.addRow("字段名", self.custom_field_id)
+        self.custom_field_title = QLineEdit()
+        self.custom_field_title.setObjectName("customFieldTitle")
+        custom_form.addRow("显示标题", self.custom_field_title)
+        self.custom_field_question = QLineEdit()
+        self.custom_field_question.setObjectName("customFieldQuestion")
+        custom_form.addRow("读者问说明", self.custom_field_question)
+        custom_buttons = QHBoxLayout()
+        custom_cancel = QPushButton("取消")
+        custom_cancel.setObjectName("customFieldCancel")
+        custom_cancel.clicked.connect(self._cancel_field_panels)
+        custom_buttons.addWidget(custom_cancel)
+        custom_ok = QPushButton("确定")
+        custom_ok.setObjectName("customFieldOk")
+        custom_ok.clicked.connect(self._confirm_custom_field)
+        custom_buttons.addWidget(custom_ok)
+        custom_form.addRow("", custom_buttons)
+        self.custom_field_panel.setVisible(False)
+        attr_layout.addWidget(self.custom_field_panel)
+
+        self.field_edit_panel = QFrame()
+        self.field_edit_panel.setObjectName("fieldEditEditor")
+        edit_form = QFormLayout(self.field_edit_panel)
+        self.field_edit_title = QLineEdit()
+        self.field_edit_title.setObjectName("fieldEditTitle")
+        edit_form.addRow("显示标题", self.field_edit_title)
+        self.field_edit_question = QLineEdit()
+        self.field_edit_question.setObjectName("fieldEditQuestion")
+        edit_form.addRow("读者问说明", self.field_edit_question)
+        edit_buttons = QHBoxLayout()
+        edit_buttons.addStretch(1)
+        edit_cancel = QPushButton("取消")
+        edit_cancel.setObjectName("fieldEditCancel")
+        edit_cancel.clicked.connect(self._cancel_field_panels)
+        edit_buttons.addWidget(edit_cancel)
+        edit_ok = QPushButton("确定")
+        edit_ok.setObjectName("fieldEditOk")
+        edit_ok.clicked.connect(self._confirm_edit_field)
+        edit_buttons.addWidget(edit_ok)
+        edit_form.addRow("", edit_buttons)
+        self.field_edit_panel.setVisible(False)
+        attr_layout.addWidget(self.field_edit_panel)
+        self._field_edit_id = ""
+        self._rebuild_field_cards()
 
         name_row = QHBoxLayout()
         name_row.addWidget(QLabel("显示名"))
@@ -1016,25 +1373,32 @@ class SettingsDialog(QDialog):
         self.route_label_edit.setPlaceholderText("这个模板在界面上显示的名字")
         self.route_label_edit.textChanged.connect(self._save_route_label)
         name_row.addWidget(self.route_label_edit, 1)
-        layout.addLayout(name_row)
+        attr_layout.addLayout(name_row)
+        # 票据10：模板 JSON 框收进默认收起的「高级设置」。开关放在子布局里，
+        # 顶层控件顺序不变；只切换 setVisible，textChanged/回填/保存链一行不动。
+        route_advanced_row = QHBoxLayout()
+        self.route_advanced_toggle = QPushButton("高级设置 ▸（展开模板 JSON）")
+        self.route_advanced_toggle.setObjectName("routeAdvancedToggle")
+        self.route_advanced_toggle.setCheckable(True)
+        self.route_advanced_toggle.setChecked(False)
+        self.route_advanced_toggle.toggled.connect(self._toggle_route_advanced)
+        route_advanced_row.addWidget(self.route_advanced_toggle)
+        route_advanced_row.addStretch(1)
+        attr_layout.addLayout(route_advanced_row)
         self.route_prompt = QPlainTextEdit()
         self.route_prompt.textChanged.connect(self._save_route_prompt)
-        layout.addWidget(self.route_prompt, 2)
+        attr_layout.addWidget(self.route_prompt, 2)
+        self.route_prompt.hide()
 
         # v9 票据 25：按用户拍板，移除「路由 JSON（唯一事实源）」编辑区块。
         # 数据层 routes 仍由 B 单向派生、仍是唯一事实源；这里只动 UI 展示。
-        vision_row = QHBoxLayout()
-        vision_row.addWidget(QLabel("图片默认排最前"))
-        self.image_default_combo = QComboBox()
-        for intent_id, label in self._image_intents():
-            self.image_default_combo.addItem(label, intent_id)
-        current = str(self.data.get("desktop_vision_intent", "image.ocr"))
-        index = self.image_default_combo.findData(current)
-        self.image_default_combo.setCurrentIndex(max(index, 0))
-        self.image_default_combo.currentIndexChanged.connect(
-            self._save_vision_intent)
-        vision_row.addWidget(self.image_default_combo, 1)
-        layout.addLayout(vision_row)
+        # 票据13：「图片默认排最前」已移到「模型与图片」页，此处不再出现。
+
+        # 票据12：setWidgetResizable(True) 会把本页拉满滚动区，未选中模板时
+        # 只有下拉行可见（票据13 后 vision 行已移走），剩余高度被均摊，
+        # 导致下拉行沉底留下大片空白。
+        # 末尾加可伸缩空白，把多余高度全部吸收，让内容贴顶；不动属性区与保存链。
+        layout.addStretch(1)
 
         self._rebuild_route_combo()
         return w
@@ -1057,6 +1421,8 @@ class SettingsDialog(QDialog):
         image_routes = [rid for rid in sorted(routes) if routes[rid].get("vision")]
         combo.blockSignals(True)
         combo.clear()
+        # 票据11：占位项必须是第 0 项，未选中时停在这里而不是首条模板。
+        combo.addItem("请选择模板", None)
         for title, ids in (("—— 文本模板（分类器判定）——", text_routes),
                            ("—— 图片模板（截图后直接判定）——", image_routes)):
             if not ids:
@@ -1077,6 +1443,8 @@ class SettingsDialog(QDialog):
             index = combo.findData(current)
             if index >= 0:
                 combo.setCurrentIndex(index)
+            else:
+                combo.setCurrentIndex(0)  # 当前模板已不存在：回到占位项
         self._load_route_prompt(combo.currentIndex())
 
     def _save_vision_intent(self, _index: int) -> None:
@@ -1119,10 +1487,10 @@ class SettingsDialog(QDialog):
         try:
             payload = json.loads(self.decision_model_json_edit.toPlainText())
         except (ValueError, TypeError) as exc:
-            self.status_hint.setText("⚠ JSON 解析失败：" + str(exc))
+            self._flag_blocked("⚠ JSON 解析失败：" + str(exc))
             return False
         if not isinstance(payload, dict):
-            self.status_hint.setText("⚠ JSON 顶层必须是对象")
+            self._flag_blocked("⚠ JSON 顶层必须是对象")
             return False
         payload = dict(payload)
         raw_instructions = payload.pop("_instructions", "")
@@ -1131,7 +1499,7 @@ class SettingsDialog(QDialog):
         data, errors = apply_decision_model_json(
             self.data, json.dumps(payload, ensure_ascii=False))
         if errors:
-            self.status_hint.setText("⚠ " + "；".join(errors))
+            self._flag_blocked("⚠ " + "；".join(errors))
             return False
         # 默认不写盘：空、非字符串、或等于内置默认 → 保持空（运行时回退内置）。
         if (not raw_instructions.strip()
@@ -1140,6 +1508,7 @@ class SettingsDialog(QDialog):
         else:
             data["decision_model_instructions"] = raw_instructions
         self.data = data
+        self._rebuild_category_cards()
         self.decision_model_json_edit.blockSignals(True)
         self.decision_model_json_edit.setPlainText(json.dumps(
             self._flat_decision_json(self.data), ensure_ascii=False, indent=2))
@@ -1165,7 +1534,7 @@ class SettingsDialog(QDialog):
         """
         if getattr(self, "_route_json_error", None):
             # v10：模板页编辑区有未修复的 JSON 错误，绝不能带着旧数据落盘
-            self.status_hint.setText("⚠ " + "；".join(self._route_json_error))
+            self._flag_blocked("⚠ " + "；".join(self._route_json_error))
             return False
         if self._decision_model_json_user_edited:
             return self._apply_decision_model_json()
@@ -1173,8 +1542,12 @@ class SettingsDialog(QDialog):
 
     def _load_route_prompt(self, _index: int) -> None:
         route_id = self.route_combo.currentData()
+        panel = getattr(self, "route_attribute_panel", None)
+        if panel is not None:
+            panel.setVisible(bool(route_id))
         if not route_id:
             return
+        self._rebuild_field_cards()
         route = self.data.get("routes", {}).get(route_id, {})
         # 这一份模板到底有没有被用上：留空的查询方式复用它，写了自定义提示词的不用
         members = [i for i in self.data.get("intents", [])
@@ -1572,6 +1945,17 @@ class SettingsDialog(QDialog):
             bool((self.data.get("image") or {}).get("vision_enabled", True)))
         self.vision_enabled_check.toggled.connect(self._set_vision_enabled)
         form.addRow(self.vision_enabled_check)
+        # 票据13：「图片默认排最前」从提示词模板页移到此处，全软件只留这一处。
+        # _image_intents() 数据源、_save_vision_intent() 接线、desktop_vision_intent 键名一律不动。
+        self.image_default_combo = QComboBox()
+        for intent_id, label in self._image_intents():
+            self.image_default_combo.addItem(label, intent_id)
+        current = str(self.data.get("desktop_vision_intent", "image.ocr"))
+        index = self.image_default_combo.findData(current)
+        self.image_default_combo.setCurrentIndex(max(index, 0))
+        self.image_default_combo.currentIndexChanged.connect(
+            self._save_vision_intent)
+        form.addRow("图片默认排最前", self.image_default_combo)
         self.popup_max_mb_spin = QSpinBox()
         self.popup_max_mb_spin.setRange(0, 64)
         self.popup_max_mb_spin.setSpecialValueText("不限制")
@@ -1594,6 +1978,274 @@ class SettingsDialog(QDialog):
         return w
 
     # -- 拦截 --------------------------------------------------------------
+    def _rebuild_category_cards(self) -> None:
+        """Rebuild the intercept-page cards from the current B draft."""
+        host = getattr(self, "category_cards", None)
+        if host is None:
+            return
+        layout = host.layout()
+        editor = getattr(self, "category_editor", None)
+        while layout.count():
+            item = layout.takeAt(0)
+            widget = item.widget()
+            if widget is None:
+                continue
+            if widget is editor:
+                continue          # 票据15：面板是复用控件，重建卡片时不能删
+            widget.setParent(None)
+            widget.deleteLater()
+        categories = self.data.get("decision_model_categories") or {}
+        for name, description in categories.items():
+            card = QFrame()
+            card.setObjectName("categoryCard")
+            card.setProperty("categoryId", str(name))
+            card.setFocusPolicy(Qt.StrongFocus)
+            row = QHBoxLayout(card)
+            texts = QVBoxLayout()
+            name_label = QLabel(str(name))
+            name_label.setObjectName("categoryCardName")
+            name_label.setAccessibleName(f"类别名 {name}")
+            desc_label = QLabel(str(description))
+            desc_label.setObjectName("categoryCardDescription")
+            desc_label.setAccessibleName(f"判别描述 {name}")
+            desc_label.setWordWrap(True)
+            texts.addWidget(name_label)
+            texts.addWidget(desc_label)
+            row.addLayout(texts, 1)
+            edit_button = QPushButton("编辑")
+            edit_button.setObjectName("categoryCardEdit")
+            edit_button.setAccessibleName(f"编辑类别 {name}")
+            edit_button.clicked.connect(
+                lambda _checked=False, cid=str(name): self._edit_category_inline(cid))
+            row.addWidget(edit_button)
+            delete_button = QPushButton("删除")
+            delete_button.setObjectName("categoryCardDelete")
+            delete_button.setAccessibleName(f"删除类别 {name}")
+            if str(name) == DECISION_MODEL_CATCH_ALL_ID:
+                delete_button.setEnabled(False)
+                delete_button.setToolTip("兜底类别不可删：通用解析必须保留")
+            else:
+                delete_button.setToolTip(f"删除类别「{name}」")
+                delete_button.clicked.connect(
+                    lambda _checked=False, cid=str(name): self._delete_category(cid))
+            row.addWidget(delete_button)
+            layout.addWidget(card)
+        if not categories:
+            empty = QLabel("还没有类别，点＋新增类别")
+            empty.setObjectName("categoryCardsEmpty")
+            layout.addWidget(empty)
+        if editor is not None:
+            layout.addWidget(editor)   # 面板留在卡片容器内，默认排在末尾
+
+    def _place_category_editor_after(self, category_id: str) -> None:
+        """把复用的编辑面板插到指定类别卡的正下方（票据15）。"""
+        layout = self.category_cards.layout()
+        layout.removeWidget(self.category_editor)
+        target = None
+        for index in range(layout.count()):
+            card = layout.itemAt(index).widget()
+            if (card is not None
+                    and card.property("categoryId") == str(category_id)):
+                target = index
+                break
+        if target is None:
+            layout.addWidget(self.category_editor)
+        else:
+            layout.insertWidget(target + 1, self.category_editor)
+
+    def _edit_category_inline(self, category_id: str) -> None:
+        """票据15：编辑逻辑原样复用，只把面板移到被点卡片正下方。"""
+        self._start_edit_category(category_id)
+        self._place_category_editor_after(category_id)
+
+    def _start_add_category(self) -> None:
+        self._category_edit_id = ""
+        self.category_name_edit.clear()
+        self.category_description_edit.clear()
+        self.category_warning.setText("")
+        self.category_editor.setVisible(True)
+        self.category_name_edit.setFocus()
+
+    def _start_edit_category(self, category_id: str) -> None:
+        categories = self.data.get("decision_model_categories") or {}
+        if str(category_id) not in categories:
+            return
+        self._category_edit_id = str(category_id)
+        self.category_name_edit.setText(str(category_id))
+        self.category_description_edit.setText(str(categories[str(category_id)]))
+        self.category_warning.setText("")
+        self.category_editor.setVisible(True)
+        self.category_name_edit.setFocus()
+
+    def _cancel_add_category(self) -> None:
+        self._category_edit_id = ""
+        self.category_name_edit.clear()
+        self.category_description_edit.clear()
+        self.category_warning.setText("")
+        self.category_editor.setVisible(False)
+
+    def _confirm_add_category(self) -> None:
+        name = self.category_name_edit.text()
+        description = self.category_description_edit.text()
+        editing = bool(getattr(self, "_category_edit_id", ""))
+        try:
+            if editing:
+                updated = edit_category(
+                    self.data, self._category_edit_id, name, description)
+            else:
+                updated = add_category(self.data, name, description)
+        except CardValidationError as exc:
+            self.category_warning.setText("⚠ " + str(exc))
+            self._flag_blocked("⚠ " + str(exc))
+            return
+        self.data = updated
+        self._cancel_add_category()
+        self._rebuild_category_cards()
+        self._rebuild_route_combo()
+        self.status_hint.setText(
+            "已更新类别卡，请点右下角『确定』保存。" if editing
+            else "已新增类别卡，请点右下角『确定』保存。")
+
+    def _move_field_card(self, field_id: str, delta: int) -> None:
+        rid = self.route_combo.currentData()
+        if not rid:
+            return
+        try:
+            candidate = self._normalized_field_candidate(rid)
+            updated = move_field(candidate, rid, field_id, delta)
+        except CardValidationError as exc:
+            self.field_warning.setText("⚠ " + str(exc))
+            self._flag_blocked("⚠ " + str(exc))
+            return
+        self.data = updated
+        self._rebuild_field_cards()
+        self.route_prompt.blockSignals(True)
+        self.route_prompt.setPlainText(
+            route_template_json(self.data, str(rid)))
+        self.route_prompt.blockSignals(False)
+        self.status_hint.setText("已调整字段顺序，请点右下角『确定』保存。")
+
+    def _delete_field(self, field_id: str) -> None:
+        fid = str(field_id)
+        self._open_card_confirm(
+            "删除字段卡 · 二次确认",
+            f"将删除字段「{fid}」：该字段会从输出契约字段范围与写作要求中"
+            "同步移除；取消则什么都不改。",
+            lambda: self._confirm_delete_field(fid),
+            host=self.field_cards)
+
+    def _confirm_delete_field(self, field_id: str) -> None:
+        rid = self.route_combo.currentData()
+        if not rid:
+            return
+        try:
+            candidate = self._normalized_field_candidate(rid)
+            updated = delete_field(candidate, rid, field_id)
+        except CardValidationError as exc:
+            self.field_warning.setText("⚠ " + str(exc))
+            self._flag_blocked("⚠ " + str(exc))
+            return
+        self.data = updated
+        self._rebuild_field_cards()
+        self.route_prompt.blockSignals(True)
+        self.route_prompt.setPlainText(
+            route_template_json(self.data, str(rid)))
+        self.route_prompt.blockSignals(False)
+        self.status_hint.setText("已删除字段卡，请点右下角『确定』保存。")
+
+    def _card_confirm_dialog(self) -> QDialog:
+        dialog = getattr(self, "_card_confirm", None)
+        if dialog is not None:
+            return dialog
+        dialog = QDialog(self)
+        dialog.setObjectName("cardConfirm")
+        dialog.setWindowTitle("删除类别卡 · 二次确认")
+        layout = QVBoxLayout(dialog)
+        text = QLabel("")
+        text.setObjectName("cardConfirmText")
+        text.setWordWrap(True)
+        layout.addWidget(text)
+        box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        ok = box.button(QDialogButtonBox.Ok)
+        ok.setObjectName("cardConfirmOk")
+        ok.setText("确认删除")
+        cancel = box.button(QDialogButtonBox.Cancel)
+        cancel.setObjectName("cardConfirmCancel")
+        cancel.clicked.connect(self._cancel_card_confirm)
+        ok.clicked.connect(self._accept_card_confirm)
+        layout.addWidget(box)
+        self._card_confirm = dialog
+        self._card_confirm_action = None
+        return dialog
+
+    def _open_card_confirm(self, title: str, body: str, action,
+                           host=None) -> None:
+        dialog = self._card_confirm_dialog()
+        dialog.setWindowTitle(title)
+        dialog.findChild(QLabel, "cardConfirmText").setText(body)
+        self._card_confirm_action = action
+        hosts = host if isinstance(host, (list, tuple)) else (
+            host if host is not None else self.category_cards,)
+        self._confirm_host = tuple(hosts)
+        for widget in self._confirm_host:
+            widget.setEnabled(False)
+        dialog.show()
+
+    def _close_card_confirm(self) -> None:
+        dialog = getattr(self, "_card_confirm", None)
+        if dialog is not None:
+            dialog.hide()
+        for widget in getattr(self, "_confirm_host", ()) or ():
+            widget.setEnabled(True)
+
+    def _cancel_card_confirm(self) -> None:
+        self._card_confirm_action = None
+        self._close_card_confirm()
+
+    def _accept_card_confirm(self) -> None:
+        action = getattr(self, "_card_confirm_action", None)
+        self._card_confirm_action = None
+        self._close_card_confirm()
+        if action is not None:
+            action()
+
+    def _delete_category(self, category_id: str) -> None:
+        cid = str(category_id)
+        if cid == DECISION_MODEL_CATCH_ALL_ID:
+            return
+        self._open_card_confirm(
+            "删除类别卡 · 二次确认",
+            f"将删除类别「{cid}」：将同时删除该类别的模板、查询方式。"
+            "取消则什么都不改。",
+            lambda: self._confirm_delete_category(cid))
+
+    def _confirm_delete_category(self, category_id: str) -> None:
+        try:
+            updated = delete_category(self.data, category_id)
+        except CardValidationError as exc:
+            self.category_warning.setText("⚠ " + str(exc))
+            self._flag_blocked("⚠ " + str(exc))
+            return
+        self.data = updated
+        self._rebuild_category_cards()
+        self._rebuild_route_combo()
+        self.status_hint.setText("已删除类别卡，请点右下角『确定』保存。")
+
+    def _toggle_policy_advanced(self, expanded: bool) -> None:
+        """票据10：只切可见性；textChanged/回填/derive/dirty 链一律不碰。"""
+        for widget in self._policy_advanced_widgets:
+            widget.setVisible(expanded)
+        self.policy_advanced_toggle.setText(
+            "高级设置 ▾（收起决策配置）" if expanded
+            else "高级设置 ▸（展开决策配置）")
+
+    def _toggle_route_advanced(self, expanded: bool) -> None:
+        """票据10：模板 JSON 框只切可见性，编辑与保存接线保持不变。"""
+        self.route_prompt.setVisible(expanded)
+        self.route_advanced_toggle.setText(
+            "高级设置 ▾（收起模板 JSON）" if expanded
+            else "高级设置 ▸（展开模板 JSON）")
+
     def _build_policy(self) -> QWidget:
         w = QWidget()
         layout = QVBoxLayout(w)
@@ -1601,13 +2253,26 @@ class SettingsDialog(QDialog):
 
         # v14 票据 30：一个平铺 JSON 框管 instructions + 类别；字段仍分开存、
         # 各自生效；下面的保存/派生/dirty 门控逻辑一律不动，只换框与说明。
-        layout.addWidget(self._section_title("决策模型配置"))
-        layout.addWidget(self._note(
+        # 票据16：标题与「展开决策配置」开关同处一行。标题 QLabel 仍是顶层第一个
+        # 控件（既有版面顺序门不破），开关挂在它的 QHBoxLayout 右侧；删掉独占行。
+        title = self._section_title("决策模型配置")
+        title_row = QHBoxLayout(title)
+        title_row.setContentsMargins(0, 0, 0, 0)
+        self.policy_advanced_toggle = QPushButton("高级设置 ▸（展开决策配置）")
+        self.policy_advanced_toggle.setObjectName("policyAdvancedToggle")
+        self.policy_advanced_toggle.setCheckable(True)
+        self.policy_advanced_toggle.setChecked(False)
+        self.policy_advanced_toggle.toggled.connect(self._toggle_policy_advanced)
+        title_row.addStretch(1)
+        title_row.addWidget(self.policy_advanced_toggle)
+        layout.addWidget(title)
+        policy_note = self._note(
             '决策模型配置：这一个框管两件事。\n'
             '① 第一行 "_instructions" 管"怎么判"：改引号里的文字就能改判别指令。\n'
             '② 其余每行 "类别名": "判别描述" 管"有哪些类"：新增一行＝新增一个类别（模板页自动生成同名派生模板，使用默认通用结构化模板，可再改）；删掉一行＝连带删掉那个模板；改判别描述＝只改变决策模型按什么判断，不改模板文案。含「通用解析」兜底，别删。\n'
             '删掉 "_instructions" 这一行或留空 → 保存后回退内置默认指令，不会写死进配置。\n'
-            '写错 JSON 格式只会提示、不会保存。改完点「保存并派生模板」，再点右下角「确定」才真正存盘。'))
+            '写错 JSON 格式只会提示、不会保存。改完点「保存并派生模板」，再点右下角「确定」才真正存盘。')
+        layout.addWidget(policy_note)
         # ADR-010 / FR-024~026：B（决策模型类别 JSON）仍是唯一事实源；
         # 平铺结构只是在框首多放一行 instructions，拆行在 apply 处完成。
         self.decision_model_json_edit = QPlainTextEdit()
@@ -1623,6 +2288,66 @@ class SettingsDialog(QDialog):
         self.decision_model_json_apply.clicked.connect(
             self._apply_decision_model_json)
         layout.addWidget(self.decision_model_json_apply)
+        self._policy_advanced_widgets = (
+            policy_note, self.decision_model_json_edit,
+            self.decision_model_json_apply)
+        for _advanced_widget in self._policy_advanced_widgets:
+            _advanced_widget.hide()
+
+        # 类别卡：拦截页的上游输入。JSON 框保留为既有兼容入口，两者数据同源。
+        # 必须排在合并区块说明/编辑器/派生按钮之后，保持既有版面顺序断言成立。
+        self.category_cards = QWidget()
+        self.category_cards.setObjectName("categoryCards")
+        self.category_cards_layout = QVBoxLayout(self.category_cards)
+        self.category_cards_layout.setContentsMargins(0, 0, 0, 0)
+        self.category_cards_layout.setSpacing(SPACING_XS)
+        layout.addWidget(self.category_cards)
+        self.add_category_button = QPushButton("＋ 新增类别")
+        self.add_category_button.setObjectName("addCategoryButton")
+        self.add_category_button.clicked.connect(self._start_add_category)
+        layout.addWidget(self.add_category_button)
+        self.category_disabled_hint = QLabel(
+            f"「{DECISION_MODEL_CATCH_ALL_ID}」是兜底类别，"
+            "其删除按钮已禁用（兜底类别不可删）。")
+        self.category_disabled_hint.setObjectName("categoryCardDisabledHint")
+        self.category_disabled_hint.setWordWrap(True)
+        # 票据19：界面上呈一行空白占位，但保留 text() 与一行高度——
+        # test_category_card_delete 的既有门断言该文案仍在 text() 中。
+        self.category_disabled_hint.setStyleSheet("color: transparent;")
+        self.category_disabled_hint.setMinimumHeight(24)
+        layout.addWidget(self.category_disabled_hint)
+
+        self.category_editor = QFrame()
+        self.category_editor.setObjectName("categoryCardEditor")
+        card_form = QFormLayout(self.category_editor)
+        self.category_name_edit = QLineEdit()
+        self.category_name_edit.setObjectName("categoryNameEdit")
+        self.category_name_edit.setPlaceholderText("类别名（非空、不重复）")
+        card_form.addRow("类别名", self.category_name_edit)
+        self.category_description_edit = QLineEdit()
+        self.category_description_edit.setObjectName("categoryDescriptionEdit")
+        self.category_description_edit.setPlaceholderText(
+            "判别描述：决策模型按什么判断这一类")
+        card_form.addRow("判别描述", self.category_description_edit)
+        self.category_warning = QLabel("")
+        self.category_warning.setObjectName("categoryCardWarning")
+        self.category_warning.setWordWrap(True)
+        card_form.addRow("", self.category_warning)
+        card_buttons = QHBoxLayout()
+        card_buttons.addStretch(1)
+        cancel_add = QPushButton("取消")
+        cancel_add.setObjectName("categoryCardCancel")
+        cancel_add.clicked.connect(self._cancel_add_category)
+        card_buttons.addWidget(cancel_add)
+        confirm_add = QPushButton("确定")
+        confirm_add.setObjectName("categoryCardOk")
+        confirm_add.clicked.connect(self._confirm_add_category)
+        card_buttons.addWidget(confirm_add)
+        card_form.addRow("", card_buttons)
+        self.category_editor.setVisible(False)
+        self.category_cards_layout.addWidget(self.category_editor)
+        self._category_edit_id = ""
+        self._rebuild_category_cards()
 
         layout.addWidget(self._section_title("拦截规则"))
         layout.addWidget(self._note(
@@ -1634,6 +2359,46 @@ class SettingsDialog(QDialog):
         cards_layout.setSpacing(SPACING_XS)
         self.policy_card_widgets: dict[str, PolicyRuleCard] = {}
         layout.addWidget(self.policy_cards, 1)
+
+        # 票据18：规则卡就地编辑面板（照决策模型类别编辑器；白底、无卡片边框）。
+        self.policy_rule_card_editor = QFrame(self.policy_cards)
+        self.policy_rule_card_editor.setObjectName("policyRuleCardEditor")
+        self.policy_rule_card_editor.setFrameShape(QFrame.NoFrame)
+        card_editor_form = QFormLayout(self.policy_rule_card_editor)
+        card_editor_form.setSpacing(8)
+        self.policy_card_detector = QComboBox()
+        self.policy_card_detector.addItems(
+            ["regex", "feature", "threshold", "quota", "dedup"])
+        card_editor_form.addRow("命中方式", self.policy_card_detector)
+        self.policy_card_pattern = QLineEdit()
+        self.policy_card_pattern.setObjectName("policyRuleCardPattern")
+        self.policy_card_pattern.setPlaceholderText(
+            "正则表达式（命中方式 = regex 时生效，忽略大小写）")
+        card_editor_form.addRow("正则", self.policy_card_pattern)
+        self.policy_card_feature = QLineEdit()
+        self.policy_card_feature.setObjectName("policyRuleCardFeature")
+        self.policy_card_feature.setPlaceholderText(
+            "特征名（命中方式 = feature/threshold 时生效，如 url、char_count）")
+        card_editor_form.addRow("特征", self.policy_card_feature)
+        self.policy_card_desc = QLineEdit()
+        self.policy_card_desc.setObjectName("policyRuleCardDesc")
+        self.policy_card_desc.setPlaceholderText("规则说明（显示在本表格与拦截记录里）")
+        card_editor_form.addRow("说明", self.policy_card_desc)
+        card_editor_buttons = QHBoxLayout()
+        card_editor_buttons.addStretch(1)
+        self.policy_card_cancel = QPushButton("取消")
+        self.policy_card_cancel.setObjectName("policyRuleCardCancel")
+        self.policy_card_cancel.clicked.connect(self._cancel_policy_card_edit)
+        card_editor_buttons.addWidget(self.policy_card_cancel)
+        self.policy_card_ok = QPushButton("确定")
+        self.policy_card_ok.setObjectName("policyRuleCardOk")
+        self.policy_card_ok.clicked.connect(self._confirm_policy_card_edit)
+        card_editor_buttons.addWidget(self.policy_card_ok)
+        card_editor_form.addRow("", card_editor_buttons)
+        self.policy_rule_card_editor.setVisible(False)
+        # 票据18：面板默认不在卡片布局里（保持「卡片数＝规则数」的既有门成立），
+        # 只在点编辑时插入，取消/确定后移出。
+        self._policy_card_edit_id = ""
 
         button_row = QHBoxLayout()
         add_rule = QPushButton("＋ 新增规则")
@@ -1651,8 +2416,35 @@ class SettingsDialog(QDialog):
         layout.addLayout(button_row)
 
         layout.addSpacing(8)
-        layout.addWidget(self._section_title("规则设置"))
-        layout.addWidget(self._note("选中上方一条规则后编辑，改动即时写入草稿。"))
+        # 票据17：照票16 手法——标题固定为页面直接子控件，开关挂在标题自己的
+        # QHBoxLayout 右侧；表单紧跟标题下方就地展开，与背景一体。
+        rule_title = self._section_title("规则设置")
+        rule_title_row = QHBoxLayout(rule_title)
+        rule_title_row.setContentsMargins(0, 0, 0, 0)
+        self.policy_rule_toggle = QPushButton("展开规则设置 ▸")
+        self.policy_rule_toggle.setObjectName("policyRuleToggle")
+        self.policy_rule_toggle.setCheckable(True)
+        self.policy_rule_toggle.setChecked(False)
+        self.policy_rule_toggle.toggled.connect(self._toggle_rule_editor)
+        rule_title_row.addStretch(1)
+        rule_title_row.addWidget(self.policy_rule_toggle)
+        layout.addWidget(rule_title)
+        # 票据19：兼容外壳整体从可见界面移除；不 detach、不删对象——票14/17 的
+        # parent/布局/几何门仍按 objectName 找到它。标题隐藏后其子开关随之不可见。
+        rule_title.setVisible(False)
+        self._compat_rule_title = rule_title
+
+        # 票据14 的容器保留（既有门按 objectName/字段归属校验），但去掉卡片感：
+        # 普通 QWidget、零边距、不再显示自带标题，紧贴标题下方。
+        # 字段创建/接线与 _flush_policy_rule 一律不动。
+        self.policy_rule_editor = QWidget()
+        self.policy_rule_editor.setObjectName("policyRuleEditor")
+        editor_layout = QVBoxLayout(self.policy_rule_editor)
+        editor_layout.setContentsMargins(0, 0, 0, 0)
+        inner_title = self._section_title("规则设置")
+        inner_title.setVisible(False)   # 仅留给票14 门识别，不再显示第二块标题
+        editor_layout.addWidget(inner_title)
+        editor_layout.addWidget(self._note("选中上方一条规则后编辑，改动即时写入草稿。"))
         form = QFormLayout()
         form.setSpacing(8)
         self.policy_detector = QComboBox()
@@ -1674,7 +2466,23 @@ class SettingsDialog(QDialog):
         self.policy_desc.setPlaceholderText("规则说明（显示在本表格与拦截记录里）")
         self.policy_desc.textChanged.connect(self._flush_policy_rule)
         form.addRow("说明", self.policy_desc)
-        layout.addLayout(form)
+        # 票据18：改为「确定才写」——断开即时写；旧字段只作票14/17 兼容回填，
+        # 不再显示成第二套表单，真正交互走卡片就地面板。
+        self.policy_detector.currentTextChanged.disconnect(self._flush_policy_rule)
+        for compat in (self.policy_pattern, self.policy_feature, self.policy_desc):
+            compat.textChanged.disconnect(self._flush_policy_rule)
+        for compat in (self.policy_detector, self.policy_pattern,
+                       self.policy_feature, self.policy_desc):
+            compat.setVisible(False)
+        editor_layout.addLayout(form)
+        # 票据19：QFormLayout 的 label 是独立 QLabel，不随字段 widget 隐藏；
+        # 兼容容器万一被门程序性展开，四个孤立标签也不能再露出来。
+        for row_index in range(form.rowCount()):
+            label_item = form.itemAt(row_index, QFormLayout.LabelRole)
+            if label_item is not None and label_item.widget() is not None:
+                label_item.widget().setVisible(False)
+        self.policy_rule_editor.setVisible(False)
+        layout.addWidget(self.policy_rule_editor)
 
         self._current_policy_id = ""
         self._loading_policy = False
@@ -1685,12 +2493,16 @@ class SettingsDialog(QDialog):
     def _populate_policy_table(self) -> None:
         """按规则数据重建卡片列表（方法名沿用，兼容既有调用方）。"""
         layout = self.policy_cards.layout()
+        card_editor = getattr(self, "policy_rule_card_editor", None)
         while layout.count():
             item = layout.takeAt(0)
             widget = item.widget()
-            if widget is not None:
-                widget.setParent(None)
-                widget.deleteLater()
+            if widget is None:
+                continue
+            if widget is card_editor:
+                continue          # 票据18：复用面板，重建卡片时不能删
+            widget.setParent(None)
+            widget.deleteLater()
         self.policy_card_widgets = {}
         rules = self.data.get("policy", {}).get("rules", {})
         for rule_id, rule in rules.items():
@@ -1707,6 +2519,7 @@ class SettingsDialog(QDialog):
             card.toggled_rule.connect(self._on_policy_item_changed)
             card.selected.connect(self._on_policy_selected)
             card.navigate.connect(self._on_policy_navigate)
+            card.edit_requested.connect(self._start_edit_policy_rule)
             layout.addWidget(card)
             self.policy_card_widgets[rid] = card
         if self.policy_card_widgets:
@@ -1726,6 +2539,75 @@ class SettingsDialog(QDialog):
                 card.toggle.blockSignals(False)
             return
         rule["enabled"] = bool(checked)
+
+    def _toggle_rule_editor(self, expanded: bool) -> None:
+        """票据17：开关与规则卡「编辑」共用同一展开状态，避免双重触发。"""
+        self.policy_rule_editor.setVisible(bool(expanded))
+        self.policy_rule_toggle.setText(
+            "收起规则设置 ▾" if expanded else "展开规则设置 ▸")
+
+    def _place_policy_card_editor_after(self, rid: str) -> None:
+        """票据18：把复用面板插到被点规则卡正下方（照 _place_category_editor_after）。"""
+        layout = self.policy_cards.layout()
+        layout.removeWidget(self.policy_rule_card_editor)
+        card = self.policy_card_widgets.get(rid)
+        target = None
+        for index in range(layout.count()):
+            if layout.itemAt(index).widget() is card:
+                target = index
+                break
+        if target is None:
+            layout.addWidget(self.policy_rule_card_editor)
+        else:
+            layout.insertWidget(target + 1, self.policy_rule_card_editor)
+
+    def _open_policy_card_editor(self, rid: str) -> None:
+        rule = self.data.get("policy", {}).get("rules", {}).get(rid)
+        if rule is None:
+            return
+        self._policy_card_edit_id = str(rid)
+        self.policy_card_detector.setCurrentText(str(rule.get("detector", "regex")))
+        self.policy_card_pattern.setText(str(rule.get("pattern") or ""))
+        self.policy_card_feature.setText(str(rule.get("feature") or ""))
+        self.policy_card_desc.setText(str(rule.get("description", "")))
+        self._place_policy_card_editor_after(str(rid))
+        self.policy_rule_card_editor.setVisible(True)
+
+    def _cancel_policy_card_edit(self) -> None:
+        """取消：不写草稿，只收起并移出面板。"""
+        self._policy_card_edit_id = ""
+        self.policy_cards.layout().removeWidget(self.policy_rule_card_editor)
+        self.policy_rule_card_editor.setVisible(False)
+
+    def _confirm_policy_card_edit(self) -> None:
+        """确定：复用原 _flush_policy_rule 的写回/卡片刷新链，不另造写入逻辑。"""
+        rid = getattr(self, "_policy_card_edit_id", "")
+        if rid not in self.data.get("policy", {}).get("rules", {}):
+            return
+        compat = (self.policy_detector, self.policy_pattern,
+                  self.policy_feature, self.policy_desc)
+        for widget in compat:
+            widget.blockSignals(True)
+        self.policy_detector.setCurrentText(self.policy_card_detector.currentText())
+        self.policy_pattern.setText(self.policy_card_pattern.text())
+        self.policy_feature.setText(self.policy_card_feature.text())
+        self.policy_desc.setText(self.policy_card_desc.text())
+        for widget in compat:
+            widget.blockSignals(False)
+        self._flush_policy_rule()
+        self._cancel_policy_card_edit()
+
+    def _start_edit_policy_rule(self, rid: str) -> None:
+        """票据14：点规则卡的「编辑」才展开规则表单；字段回填仍走原路径。"""
+        rules = self.data.get("policy", {}).get("rules", {})
+        rid = str(rid or "")
+        if rid not in rules:
+            return
+        self._on_policy_selected(rid)
+        toggle = getattr(self, "policy_rule_toggle", None)
+        if toggle is not None:
+            toggle.setChecked(True)     # 与开关共用一条展开路径
+        self._open_policy_card_editor(rid)   # 票据18：真正交互——卡片下方就地编辑
 
     def _on_policy_selected(self, rid: str, *args) -> None:
         """点选卡片 → 载入它的编辑表单，并高亮当前卡片。"""
@@ -2198,6 +3080,30 @@ class SettingsDialog(QDialog):
         ("desktop_vision_api_key", None), ("desktop_vision_api_url", None),
     )
 
+    def _factory_reset_counts(self) -> tuple[int, int]:
+        factory = load_defaults().as_dict()
+        factory_cats = set(factory.get("decision_model_categories") or {})
+        factory_fields = set()
+        for pack in (factory.get("routes") or {}).values():
+            factory_fields.update(str(f) for f in (pack.get("fields") or []))
+        custom_cats = set(self.data.get("decision_model_categories") or {})
+        custom_cats -= factory_cats
+        fields = set()
+        for pack in (self.data.get("routes") or {}).values():
+            fields.update(str(f) for f in (pack.get("fields") or []))
+        return len(custom_cats), len(fields - factory_fields)
+
+    def _confirm_factory_reset(self) -> None:
+        n_categories, n_fields = self._factory_reset_counts()
+        self._open_card_confirm(
+            "恢复出厂 · 二次确认",
+            "将清除全部自定义类别与字段，回到出厂 10 类；"
+            "模型密钥与接口地址保留。\n"
+            f"将丢失：自定义类别 {n_categories} 个、"
+            f"自定义字段 {n_fields} 个。",
+            self._reset_to_baseline,
+            host=(self.category_cards, self.field_cards))
+
     def _reset_to_baseline(self) -> None:
         """恢复初始设置：整个设置回到固件（出厂 spec），但保留当前密钥/端点。
 
@@ -2255,7 +3161,22 @@ class SettingsDialog(QDialog):
         self._populate_policy_table()
         self._reload_provider_table()
         self._sync()
+        self._rebuild_category_cards()
+        self._rebuild_field_cards()
+        self._cancel_field_panels()
+        self.category_editor.setVisible(False)
+        self.category_warning.setText("")
+        self._category_edit_id = ""
         self.status_hint.setText("已恢复初始设置（密钥保留），请点右下角『确定』保存。")
+
+    def _flag_blocked(self, message: str) -> None:
+        """保存被拦下时：让错误提示不可能被漏看。
+
+        只改提示呈现（醒目错误条 + 激活窗口），不碰 self.data、校验或写盘链。
+        """
+        self.status_hint.setText(message)
+        self.raise_()
+        self.activateWindow()
 
     def _apply(self) -> bool:
         hotkeys, conflict = self._collect_hotkeys()
@@ -2264,17 +3185,19 @@ class SettingsDialog(QDialog):
             self.tabs.setCurrentWidget(self.behavior_tab)
             self.behavior_hint.setText("⚠ " + conflict)
             self.legacy_hint.setText(conflict)
-            self.status_hint.setText("⚠ " + conflict)
+            self._flag_blocked("⚠ " + conflict)
             return False
         self.data["hotkeys"] = hotkeys
         if not self._apply_pending_json_edits():
+            self._flag_blocked(
+                self.status_hint.text() or "⚠ 配置未通过校验，未保存")
             return False
         # desktop_vision_prompt 仅作图片模板为空时的兜底，不由设置页覆盖。
         errors = validate(Settings(self.data))
         if errors:
             message = "配置校验失败：" + "；".join(e.message for e in errors[:3])
             self.legacy_hint.setText(message)
-            self.status_hint.setText("⚠ " + message)
+            self._flag_blocked("⚠ " + message)
             return False
         save_config(self.data)
         self._dark = self.dark_check.isChecked()

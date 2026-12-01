@@ -199,6 +199,28 @@ def _is_blank(value) -> bool:
     return False
 
 
+_BRACKET_TITLE_RE = re.compile(r"^\s*【([^】]+)】")
+_PLACEHOLDER_TITLE_MARKERS = ("填写显示标题", "请填写", "如：", "如:")
+
+
+def section_label_map(sections: dict | None) -> dict[str, str]:
+    """从模板 sections 的「【标题】说明」里提取标题，作为结果页字段名。
+
+    填空式通用模板里的【】还是占位提示文案，不能当标题显示；用户填成
+    【现状】这类实际标题后才生效。占位标题会被过滤，结果页回退固定标签。
+    """
+    labels: dict[str, str] = {}
+    for key, value in (sections or {}).items():
+        match = _BRACKET_TITLE_RE.match(str(value or ""))
+        if not match:
+            continue
+        title = match.group(1).strip()
+        if not title or any(mark in title for mark in _PLACEHOLDER_TITLE_MARKERS):
+            continue
+        labels[str(key)] = title
+    return labels
+
+
 def _label(key: str) -> str:
     key = str(key)
     if key in FIELD_LABELS:
@@ -810,7 +832,8 @@ def _extract_json(text: str):
 
 
 def _render_data(data, theme: dict, font_size: int, badge: str,
-                 query_text: str = "") -> list[str]:
+                 query_text: str = "",
+                 section_labels: dict | None = None) -> list[str]:
     out: list[str] = []
     if isinstance(data, dict):
         raw_title = str(data.get("title") or "")
@@ -855,8 +878,9 @@ def _render_data(data, theme: dict, font_size: int, badge: str,
                 out.append("<div class='card'>" + body + "</div>")
                 continue
             ordinal += 1
+            label = (section_labels or {}).get(str(key)) or _label(str(key))
             out.append(
-                "<div class='card'>" + _field_head(_label(str(key)), theme,
+                "<div class='card'>" + _field_head(label, theme,
                                                    font_size, ordinal)
                 + f"<div style='margin:0 0 8px 8px;'>{body}</div></div>")
     else:
@@ -868,7 +892,8 @@ def _render_data(data, theme: dict, font_size: int, badge: str,
 
 def render_json_result(raw_text: str, *, font_size: int = 14,
                        dark: bool = False, badge: str = "",
-                       query_text: str = "") -> str:
+                       query_text: str = "",
+                       section_labels: dict | None = None) -> str:
     """把模型返回的任意内容渲染成完整卡片 HTML。
 
     query_text 是查询框已显示的所查内容（票据39）；传入时结果页 title
@@ -888,7 +913,8 @@ def render_json_result(raw_text: str, *, font_size: int = 14,
             fringes = None      # 已经并进结构化结果，不再重复贴一遍原文
     out = [css]
     if data is not None:
-        out.extend(_render_data(data, theme, font_size, badge, query_text))
+        out.extend(_render_data(data, theme, font_size, badge, query_text,
+                                section_labels))
     else:
         if cleaned.lstrip().startswith(("{", "[")):
             # 修复也没救回来的 JSON：明确告诉用户这是原文，别让人误当结论

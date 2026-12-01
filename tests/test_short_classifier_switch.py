@@ -25,9 +25,10 @@ class TestConfigLayer(unittest.TestCase):
         s = settings_mod.load_settings({"short_classifier_source": "decision_model"})
         self.assertEqual(s.short_classifier_source, "decision_model")
 
-    def test_invalid_value_falls_back_to_local(self):
+    def test_invalid_value_falls_back_to_frozen_default(self):
         s = settings_mod.load_settings({"short_classifier_source": "bogus"})
-        self.assertEqual(s.short_classifier_source, "local_classifier")
+        # 票22 保持票21 固化的三开关值：classifier 默认值不回退到 local
+        self.assertEqual(s.short_classifier_source, "decision_model")
 
     def test_both_flags_true_normalizes_to_local_with_notice(self):
         source, notice = settings_mod.normalize_short_classifier_source({

@@ -153,7 +153,7 @@ class TestSettingsSkin(unittest.TestCase):
         expected = {
             QDialogButtonBox.Ok: "保存设置",
             QDialogButtonBox.Cancel: "取消设置",
-            QDialogButtonBox.Apply: "应用设置",
+            QDialogButtonBox.Apply: "保存设置（不关闭）",
         }
         for role, tip in expected.items():
             button = box.button(role)
@@ -175,7 +175,12 @@ class TestSettingsSkin(unittest.TestCase):
         self.assertEqual(self.dlg.data["desktop_font_size"], 26)
         with patch("clipllm02.studio.settings_dialog.load_config",
                    return_value=load_defaults()):
-            self.dlg.findChild(QPushButton, "settingsReset").click()
+            reset = self.dlg.findChild(QPushButton, "settingsReset")
+            reset.click()
+            confirm = self.dlg.findChild(QDialog, "cardConfirm")
+            self.assertIsNotNone(confirm, "reset must ask for confirmation")
+            confirm.findChild(QDialogButtonBox).button(
+                QDialogButtonBox.Ok).click()
         self.assertEqual(self.dlg.font_spin.value(), 14)
         self.assertIn("已恢复", self.dlg.status_hint.text())
 

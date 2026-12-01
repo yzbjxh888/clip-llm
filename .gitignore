@@ -19,3 +19,11 @@ dist/
 *.pem
 settings.json
 *.log
+
+# 开发流程制品（交接用，不进发布仓库）
+.factory/
+
+# 本地开发工具配置（agent 专属，不进发布仓库）
+.claude/
+AGENTS.md
+CLAUDE.md

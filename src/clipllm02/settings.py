@@ -165,6 +165,42 @@ def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]
     return out
 
 
+def _apply_category_tombstones(data: dict[str, Any]) -> dict[str, Any]:
+    """按 removed_decision_categories 墓碑清除出厂类别及其下游。
+
+    deep_merge 以出厂配置为底，用户配置里「没有某类别」无法表达删除；
+    墓碑提供显式删除信号。空墓碑时原样返回，对既有配置零行为变化。
+    """
+    removed = set(data.get("removed_decision_categories") or ())
+    if not removed:
+        return data
+    for section in ("decision_model_categories", "routes", "route_prompts"):
+        bucket = data.get(section)
+        if isinstance(bucket, dict):
+            for rid in removed:
+                bucket.pop(rid, None)
+    intents = data.get("intents")
+    if isinstance(intents, list):
+        data["intents"] = [
+            i for i in intents
+            if not (isinstance(i, dict)
+                    and (i.get("primary_route") in removed
+                         or i.get("id") in removed))
+        ]
+        for item in data["intents"]:
+            if not isinstance(item, dict):
+                continue
+            if item.get("followup_route") in removed:
+                item.pop("followup_route", None)
+            includes = item.get("includes")
+            if isinstance(includes, list):
+                item["includes"] = [
+                    inc for inc in includes
+                    if not (isinstance(inc, dict)
+                            and inc.get("route_id") in removed)]
+    return data
+
+
 class Settings:
     def __init__(self, data: dict[str, Any]):
         self.data = dict(data)
@@ -309,6 +345,7 @@ def load_settings(override: dict[str, Any] | str | Path | None = None,
     if isinstance(override, (str, Path)):
         override = _read_json(Path(override))
     merged = migrate_policy(deep_merge(base, override))
+    merged = _apply_category_tombstones(merged)
     migrate_drop_domains(merged)
     merged = migrate_intents(merged)
     merged = migrate_vision_routes(merged, base)
@@ -843,14 +880,33 @@ def sync_decision_model_templates(data: dict[str, Any],
 
     for rid in old_ids - new_ids:
         pack = routes.get(rid)
-        if (isinstance(pack, dict)
-                and pack.get("derived_template_source") == DERIVED_TEMPLATE_SOURCE):
+        # 出厂类别的路由带 source_from_decision_model、不带 derived_template_source。
+        # 只认旧标记会让「删出厂类别」断链：类别没了但模板/查询方式还在，
+        # 或留下指向已删路由的查询方式，被 validate 拦住而保存不了。
+        from_b = (isinstance(pack, dict) and (
+            pack.get("derived_template_source") == DERIVED_TEMPLATE_SOURCE
+            or pack.get(DECISION_MODEL_SOURCE_TAG) is True))
+        if from_b:
             routes.pop(rid, None)
             prompts.pop(rid, None)
+            # 该类别下的查询方式（派生标记 + 出厂自带的中文名路由）一并删除；
+            # 保留会让 primary_route 指向不存在的路由，保存校验必然失败。
             intents[:] = [i for i in intents
                           if not (isinstance(i, dict)
-                                  and i.get("derived_template_source") == DERIVED_TEMPLATE_SOURCE
-                                  and i.get("id") == rid)]
+                                  and (i.get("primary_route") == rid
+                                       or i.get("id") == rid))]
+            # 其余查询方式里对被删路由的片段/后续引用一并清掉，避免悬空。
+            for item in intents:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("followup_route") == rid:
+                    item.pop("followup_route", None)
+                includes = item.get("includes")
+                if isinstance(includes, list):
+                    item["includes"] = [
+                        inc for inc in includes
+                        if not (isinstance(inc, dict)
+                                and inc.get("route_id") == rid)]
     return out
 
 
@@ -874,9 +930,16 @@ def apply_decision_model_json(data: dict[str, Any],
     b = dict(incoming)
     b.setdefault(DECISION_MODEL_CATCH_ALL_ID, DEFAULT_CATCH_ALL_DESCRIPTION)
     out = copy.deepcopy(data)
+    previous = data.get("decision_model_categories") or {}
     out["decision_model_categories"] = b
+    # 类别级墓碑（与 removed_intents 同模式）：删掉的出厂类别下次加载不得回灌；
+    # 重新新增同名类别时清除墓碑。
+    removed = set(out.get("removed_decision_categories") or ())
+    removed |= {rid for rid in previous if rid not in b}
+    removed -= set(b)
+    out["removed_decision_categories"] = sorted(removed)
     return sync_decision_model_templates(
-        out, previous_categories=data.get("decision_model_categories") or {}), []
+        out, previous_categories=previous), []
 
 
 def assert_no_decision_model_writeback(base: dict[str, Any],
@@ -934,8 +997,15 @@ def route_template_json(data: dict[str, Any], route_id: str) -> str:
     """把一条路由的完整结构序列化成格式化 JSON 供编辑区显示。
 
     ensure_ascii=False 让中文可直接阅读；indent=2 便于用户就地改某段 sections 文案。
+    sections 按 fields 顺序输出，让编辑区的顺序与输出契约/模型返回一致。
     """
-    pack = (data.get("routes") or {}).get(route_id) or {}
+    pack = copy.deepcopy((data.get("routes") or {}).get(route_id) or {})
+    fields = pack.get("fields") or []
+    sections = pack.get("sections") or {}
+    if fields and isinstance(sections, dict):
+        pack["sections"] = {
+            key: sections[key] for key in fields if key in sections
+        } | {key: value for key, value in sections.items() if key not in fields}
     return json.dumps(pack, ensure_ascii=False, indent=2)
 
 
@@ -1138,10 +1208,28 @@ def _validate_intents(settings: Settings) -> list[ValidationError]:
 def _validate_templates(settings: Settings) -> list[ValidationError]:
     errors: list[ValidationError] = []
     known = set(settings.routes)
-    for rid in (settings.data.get("route_prompts") or {}):
+    prompts = settings.data.get("route_prompts") or {}
+    for rid in prompts:
         if rid not in known:
             errors.append(ValidationError(f"route_prompts.{rid}",
                                           f"模板 {rid!r} 没有对应的路由", "prompts"))
+    # compose_prompt 的正文来源是：查询方式专属提示词 > 用户编辑的模板 > 路由自带 prompt。
+    # 三者全空时请求只剩系统输出契约，模型没有任务描述，会返回无意义内容。
+    for item in (settings.data.get("intents") or ()):
+        if not isinstance(item, dict):
+            continue
+        rid = str(item.get("primary_route") or "")
+        if not rid or rid not in known:
+            continue
+        if str(item.get("prompt_override") or "").strip():
+            continue
+        if str((settings.routes.get(rid) or {}).get("prompt") or "").strip():
+            continue
+        if str(prompts.get(rid) or "").strip():
+            continue
+        errors.append(ValidationError(
+            f"route_prompts.{rid}",
+            f"模板正文和查询方式提示词不能同时为空：{rid}", "prompts"))
     return errors
 
 

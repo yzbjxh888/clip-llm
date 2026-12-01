@@ -43,21 +43,23 @@ GENERIC_TEMPLATE: dict[str, Any] = {
     "prompt": (
         "你是通用解析专家，服务于桌面词典。用户输入一段内容（可能是词、句、段落、公式或截图文字），"
         "读者希望能跨学科、多角度理解它。严格按 JSON 输出，禁止代码围栏。用清晰的中文，"
-        "分块给出：它是什么、核心意思、结构或组成、常见用法或例子、必要的背景与来源、"
-        "不同视角下的理解与争议。"
+        "按下方【字段写作要求】逐项填写，字段名与输出契约保持一致。"
     ),
     "fields": [
         "title", "what_is_it", "core_meaning", "structure", "examples",
         "background", "perspectives", "caveats",
     ],
+    # 填空式骨架 + 读者问式说明：字段集固定以对齐 JSON 输出契约；【】留给用户
+    # 写显示标题，】后面写「读者问：…」= 这一格替读者回答什么问题（对齐出厂模板
+    # 的 💡【读者问：…】 风格）。占位标题由 section_label_map 过滤。
     "sections": {
-        "what_is_it": "【它是什么】一句话说清这是什么，它属于哪个领域。",
-        "core_meaning": "【核心意思】用小白能懂的话讲清它到底表达什么，避免术语堆砌。",
-        "structure": "【结构或组成】如果有内部结构或组成部分，分点列出并说明相互关系。",
-        "examples": "【例子】至少两个具体例子，覆盖不同使用场景。",
-        "background": "【背景与来源】必要的历史、起源或发展脉络，帮助理解它为什么是这样。",
-        "perspectives": "【不同视角】从不同学科、范式或立场给出不同的理解方式。",
-        "caveats": "【争议与注意】常见的误解、反对观点或需要注意的边界。",
+        "what_is_it": "【（填写显示标题，如：它是什么）】读者问：输入的是什么、属于哪个领域？一句话说清，不要超过两句。",
+        "core_meaning": "【（填写显示标题，如：核心意思）】读者问：它到底表达什么？用小白能懂的话讲清，避免术语堆砌。",
+        "structure": "【（填写显示标题，如：内部结构）】读者问：它由哪些部分组成、彼此什么关系？分点列出；没有内部结构可留空。",
+        "examples": "【（填写显示标题，如：典型例子）】读者问：它在真实场景里怎么用？至少两个具体例子，覆盖不同使用场景。",
+        "background": "【（填写显示标题，如：来源背景）】读者问：它从哪来、由谁提出？必要的历史或发展脉络；无可靠来源要写明。",
+        "perspectives": "【（填写显示标题，如：不同视角）】读者问：不同学科或立场怎么看它？给出不同理解方式。",
+        "caveats": "【（填写显示标题，如：争议与注意）】读者问：有什么误解或争议要注意？列出常见误解、反对观点或边界。",
     },
 }
 
@@ -198,6 +200,26 @@ def extract_section(pack: dict, section: str) -> tuple[str, bool]:
     return "", False
 
 
+_NOTE_RE = __import__("re").compile(r"（注释：\s*(.*?)）", __import__("re").S)
+_BRACKET_RE = __import__("re").compile(r"^\s*【[^】]*】\s*")
+
+
+def _writing_requirement(text: str) -> str:
+    """取出纯写作要求，不把展示用的标题/问句包装发给模型。
+
+    兼容两种格式：
+    - 新（读者问式）：【标题】读者问：…  → 取】之后的整段
+    - 旧（注释式）：【标题】（注释：…）  → 取注释内容
+    """
+    text = str(text or "").strip()
+    note = _NOTE_RE.search(text)
+    if note:
+        text = note.group(1)
+    else:
+        text = _BRACKET_RE.sub("", text)
+    return text.strip().strip("；; ")
+
+
 def compose_prompt(intent: IntentOption, settings, *, content: str = "") -> ComposedPrompt:
     """把一个 Intent 组装成最终 system prompt。"""
     graph = _include_graph(settings, intent)
@@ -229,6 +251,20 @@ def compose_prompt(intent: IntentOption, settings, *, content: str = "") -> Comp
     fragments: list[str] = []
     extra_fields: list[str] = []
 
+    # 模板页每个字段的「写什么」引导语必须随请求发送，否则用户在设置里改了
+    # sections 也不会生效。出厂详细 prompt 已自带这些文案时不重复附加。
+    sections_guidance = ""
+    if not intent.prompt_override.strip():
+        guidance_lines: list[str] = []
+        section_map = primary.get("sections") or {}
+        for field in (primary.get("fields") or []):
+            text = _writing_requirement(section_map.get(field))
+            if text and text not in main_prompt:
+                guidance_lines.append(f"{field}：{text}")
+        if guidance_lines:
+            sections_guidance = ("【字段写作要求（按此顺序）】\n"
+                                 + "\n".join(guidance_lines))
+
     for inc in intent.includes:
         rid = str(inc.get("route_id"))
         pack = settings.routes.get(rid)
@@ -259,14 +295,15 @@ def compose_prompt(intent: IntentOption, settings, *, content: str = "") -> Comp
 
     # Token 预算：先截片段，绝不截主 prompt 与系统契约
     budget_chars = max(1, int(intent.token_budget)) * 4
-    fixed = len(main_prompt) + len(contract) + len(escape_rules)
+    fixed = (len(main_prompt) + len(sections_guidance)
+             + len(contract) + len(escape_rules))
     while fragments and fixed + sum(len(f) for f in fragments) > budget_chars:
         dropped = fragments.pop()
         warnings.append(f"超出 token 预算，已丢弃片段：{dropped.splitlines()[0]}")
         if dropped:
             extra_fields = [f for f in extra_fields if f not in dropped]
 
-    parts = [main_prompt, *fragments, contract]
+    parts = [main_prompt, sections_guidance, *fragments, contract]
     if escape_rules:
         parts.append(escape_rules)
     prompt = "\n".join(p for p in parts if p).strip()

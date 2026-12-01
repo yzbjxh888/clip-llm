@@ -199,19 +199,34 @@ class TestSyncTag(unittest.TestCase):
         self.assertNotIn(NEW_CATEGORY, out2["routes"], "B 删类别应连带删除派生路由")
         self.assertIn(IMAGE_ID, out2["routes"], "图片识别不得被误删")
 
-    def test_delete_category_never_removes_untagged_factory_route(self):
-        """Regression: the old derived_template_source delete logic is intact."""
+    def test_delete_category_removes_tagged_factory_route_but_keeps_image(self):
+        """现行契约（用户 2026-12-01 拍板）：删 B 类别同步删受约束路由与查询方式。"""
         data = _real_shaped_data()
+        self.assertIs(data["routes"]["英语单词"].get(TAG), True)
         b = dict(data["decision_model_categories"])
-        b.pop("英语单词")                      # factory route id removed from B
-        b.pop(DERIVED_ID)                      # user-added route removed from B
+        b.pop("英语单词")                      # 出厂类别从 B 移除
+        b.pop(DERIVED_ID)                      # 用户新增类别从 B 移除
+        out, errors = settings_mod.apply_decision_model_json(
+            data, json.dumps(b, ensure_ascii=False))
+        self.assertEqual(errors, [])
+        self.assertNotIn("英语单词", out["routes"],
+                         "受 B 约束的出厂路由应随类别删除")
+        self.assertNotIn(DERIVED_ID, out["routes"],
+                         "带 derived 标记的派生路由应随类别删除")
+        self.assertIn(IMAGE_ID, out["routes"], "图片识别不在 B，不得被误删")
+
+    def test_delete_category_keeps_untagged_route(self):
+        """v11 隔离语义仍在：真正无标记的路由不随 B 删除。"""
+        data = _real_shaped_data()
+        data["routes"]["英语单词"].pop(TAG, None)
+        b = dict(data["decision_model_categories"])
+        b.pop("英语单词")
+        b.pop(DERIVED_ID)
         out, errors = settings_mod.apply_decision_model_json(
             data, json.dumps(b, ensure_ascii=False))
         self.assertEqual(errors, [])
         self.assertIn("英语单词", out["routes"],
-                      "出厂路由无 derived 标记，删类别时不得被误删")
-        self.assertNotIn(DERIVED_ID, out["routes"],
-                         "带 derived 标记的派生路由应随类别删除")
+                      "无标记路由不受 B 删除影响")
 
 
 class _TempConfigHome(unittest.TestCase):

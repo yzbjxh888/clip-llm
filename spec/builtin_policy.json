@@ -104,38 +104,38 @@
     "items": [
       {
         "id": "word_too_long",
-        "threshold": "word_max_len",
-        "text": "英文单词超过长度上限"
+        "text": "英文单词超过长度上限",
+        "threshold": "word_max_len"
       },
       {
         "id": "phrase_too_long",
-        "threshold": "phrase_max_words",
-        "text": "英文短语超过词数上限"
+        "text": "英文短语超过词数上限",
+        "threshold": "phrase_max_words"
       },
       {
         "id": "chinese_too_long",
-        "threshold": "cn_pure_max",
-        "text": "中文术语超过长度上限"
+        "text": "中文术语超过长度上限",
+        "threshold": "cn_pure_max"
       },
       {
         "id": "chinese_sentence_too_long",
-        "threshold": "cn_sentence_max",
-        "text": "中文语句超过长度上限"
+        "text": "中文语句超过长度上限",
+        "threshold": "cn_sentence_max"
       },
       {
         "id": "chinese_question_too_long",
-        "threshold": "cn_question_max",
-        "text": "中文疑问超过长度上限"
+        "text": "中文疑问超过长度上限",
+        "threshold": "cn_question_max"
       },
       {
         "id": "chinese_paragraph_too_long",
-        "threshold": "cn_paragraph_max",
-        "text": "中文段落超过长度上限"
+        "text": "中文段落超过长度上限",
+        "threshold": "cn_paragraph_max"
       },
       {
         "id": "english_sentence",
-        "threshold": null,
-        "text": "英文整句不拦截（0.1 的硬拦截已废弃）"
+        "text": "英文整句不拦截（0.1 的硬拦截已废弃）",
+        "threshold": null
       }
     ]
   },
