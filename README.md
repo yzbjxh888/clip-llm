@@ -4,7 +4,7 @@
   <p><strong>复制一段内容，先看清它是什么，再让 AI 按你想要的角度讲清楚。</strong></p>
   <p>装在电脑上的「智能词典」· 会先判断内容类型，再选解释方式 · 本地优先</p>
   <p>
-    <a href="https://github.com/yzbjxh888/clip-llm/releases"><img src="https://img.shields.io/badge/version-0.2.57-7aa7ff" alt="version"></a>
+    <a href="https://github.com/yzbjxh888/clip-llm/releases"><img src="https://img.shields.io/badge/version-0.2.60-7aa7ff" alt="version"></a>
     <img src="https://img.shields.io/badge/python-3.10%2B-green" alt="python">
     <img src="https://img.shields.io/badge/platform-linux-orange" alt="platform">
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="license"></a>
@@ -272,7 +272,7 @@ clipllm02-desktop --register-shortcuts            # 注册 GNOME 全局截图快
 ## 开发
 
 ```bash
-PYTHONPATH=src .venv/bin/python -m pytest -q -p no:cacheprovider   # 873 个测试
+PYTHONPATH=src .venv/bin/python -m pytest -q -p no:cacheprovider   # 全量回归
 bash scripts/backup.sh      # 源码快照（不含运行环境），存到 dist/
 bash scripts/build_deb.sh   # 打 .deb 包
 ```
@@ -285,13 +285,14 @@ bash scripts/build_deb.sh   # 打 .deb 包
 │   ├── suggest.py            菜单构建
 │   ├── prompts.py            提示词组合
 │   ├── settings.py           配置读写与校验
+│   ├── paths.py              XDG 目录与默认路径（单一事实源）
 │   ├── json_render.py        结果排版（JSON / Markdown → 界面）
 │   ├── desktop/              窗口基座、网关、缓存
 │   └── studio/               统一桌面应用（唯一入口）
 ├── docs/                     规格与设计决策（01–11）
 ├── assets/screenshots/       README 里的真实界面截图
 ├── scripts/                  安装 / 备份 / 打包脚本
-└── tests/                    873 个测试
+└── tests/                    全量回归测试
 ```
 
 ---

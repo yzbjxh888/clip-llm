@@ -1,9 +1,18 @@
 """只读核对：决策模型类别 → 模板 → 查询方式 四环一致性。不写任何配置。"""
 import json
+import sys
 from pathlib import Path
 
-path = Path.home() / ".config" / "clip-llm02" / "settings.json"
-data = json.loads(path.read_text(encoding="utf-8"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from clipllm02.studio.config import config_path  # noqa: E402
+
+path = config_path()
+if not path.is_file():
+    raise SystemExit(f"配置文件不存在：{path}\n请先启动一次桌面程序并保存设置。")
+try:
+    data = json.loads(path.read_text(encoding="utf-8"))
+except (OSError, ValueError) as exc:
+    raise SystemExit(f"读取配置失败：{path}：{exc}") from exc
 cats = set(data.get("decision_model_categories") or {})
 routes = data.get("routes") or {}
 prompts = data.get("route_prompts") or {}

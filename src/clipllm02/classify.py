@@ -195,9 +195,15 @@ def content_kind_of(classification) -> str | None:
 
 
 def available_categories(settings) -> tuple[Category, ...]:
-    """可选类别 = 当前启用的提示词模板，动态读取，支持未来增删。"""
+    """可选类别 = 来自决策模型的提示词模板，动态读取，支持未来增删。
+
+    自由模板（自建、无 ``source_from_decision_model`` 标记）不进类别体系：
+    它们只能在查询方式里被显式选用，不参与自动判定，也不出现在初判类别菜单。
+    """
     out: list[Category] = []
     for rid, pack in (settings.routes or {}).items():
+        if pack.get("source_from_decision_model") is not True:
+            continue
         label = str(pack.get("label") or DEFAULT_CATEGORY_LABELS.get(rid) or rid)
         out.append(Category(id=str(rid), label=label,
                             enabled=bool(pack.get("enabled", True))))

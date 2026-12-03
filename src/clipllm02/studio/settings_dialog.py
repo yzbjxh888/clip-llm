@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 import re
 from pathlib import Path
 
@@ -32,13 +31,14 @@ from ..cards import (CardValidationError, add_category, add_field,
 from ..desktop.gateway import SYSTEMONE_INSTRUCTIONS
 from ..settings import (
     DECISION_MODEL_CATCH_ALL_ID, LEGACY_ROUTE_ID_MAP,
-    MAIN_MODEL_CONFIG_LEGACY_FIELDS, Settings,
+    MAIN_MODEL_CONFIG_LEGACY_FIELDS, Settings, _fill_generic_fields,
     apply_decision_model_json, apply_route_template_json, load_defaults,
     route_template_json, validate)
 from .config import (
     DEFAULT_HOTKEYS, HOTKEY_LABELS, load_config, load_legacy, save_config,
 )
 from .field_library import factory_field_library
+from .library import library_root
 from .theme_tokens import (
     QSS_SCROLL_AREA, TYPO_BODY_MD, TYPO_BODY_SM, TYPO_HEADLINE_LG,
     TYPO_LABEL_SM, BORDER_WIDTH,
@@ -57,6 +57,12 @@ def _is_image_intent(data: dict, routes: dict) -> bool:
     if (routes.get(rid) or {}).get("vision"):
         return True
     return str(data.get("id") or "").startswith("image.")
+
+def _dialog_stylesheet(dark: bool) -> str:
+    """设置对话框统一样式：主题 + 设置页 + 皮肤三层叠加。"""
+    return (build_qss(dark) + settings_qss(dark)
+            + build_settings_skin_qss(dark))
+
 
 FORMAT_IDS = ("static", "table", "interactive", "annotate")
 
@@ -303,9 +309,7 @@ class SettingsDialog(QDialog):
         self.data = copy.deepcopy(settings.as_dict())
         self._dark = bool(self.data.get("desktop_dark_theme", False))
         self.setObjectName("settingsDialog")
-        self.setStyleSheet(
-            build_qss(self._dark) + settings_qss(self._dark)
-            + build_settings_skin_qss(self._dark))
+        self.setStyleSheet(_dialog_stylesheet(self._dark))
         apply_settings_palette(self, self._dark)
         self.data.setdefault("intents", [])
         self.data.setdefault("route_prompts", {})
@@ -653,7 +657,11 @@ class SettingsDialog(QDialog):
         self.intent_route_combo.currentIndexChanged.connect(self._flush_intent)
         self.intent_route_combo.currentIndexChanged.connect(
             self._sync_followup_visibility)
-        form.addRow("主路由（提示词来源）", self.intent_route_combo)
+        form.addRow("类别归属", self.intent_route_combo)
+        self.intent_template_combo = QComboBox()
+        self._fill_intent_routes(combo=self.intent_template_combo)
+        self.intent_template_combo.currentIndexChanged.connect(self._flush_intent)
+        form.addRow("提示词模板", self.intent_template_combo)
         self.intent_order_spin = QSpinBox()
         self.intent_order_spin.setRange(1, 999)
         self.intent_order_spin.valueChanged.connect(self._flush_intent)
@@ -715,12 +723,19 @@ class SettingsDialog(QDialog):
         selected = self._current_intent_id if keep_selection else ""
         self.prompt_tree.blockSignals(True)
         self.prompt_tree.clear()
-        # 第二层：查询方式按「提示词模板」分组，顶层数量恒等于模板数量
+        # 查询方式按「提示词模板」分组，顶层数量恒等于模板数量。
+        # 顶层只显示来自决策模型的类别；自由模板不进类别体系（用户 2026-12-03 拍板），
+        # 其下若有查询方式，归入通用解析组，避免查询方式凭空消失。
         grouped: dict[str, list[dict]] = {}
         for item in self.data["intents"]:
             route = str(item.get("primary_route") or "通用解析")
+            if not (self.data.get("routes", {}).get(route) or {}).get(
+                    "source_from_decision_model"):
+                route = "通用解析"
             grouped.setdefault(route, []).append(item)
         for route_id, pack in (self.data.get("routes") or {}).items():
+            if pack.get("source_from_decision_model") is not True:
+                continue
             label = str(pack.get("label") or route_id)
             intents = sorted(grouped.get(route_id, []),
                              key=lambda x: int(x.get("order", 100)))
@@ -772,7 +787,7 @@ class SettingsDialog(QDialog):
     def _set_editor_enabled(self, enabled: bool) -> None:
         for widget in (self.intent_enabled, self.intent_label_edit,
                        self.intent_hint_edit, self.intent_route_combo,
-                       self.intent_order_spin,
+                       self.intent_template_combo, self.intent_order_spin,
                        self.intent_includes_edit, self.intent_format_combo,
                        self.intent_prompt):
             widget.setEnabled(enabled)
@@ -785,11 +800,18 @@ class SettingsDialog(QDialog):
         self.intent_enabled.setChecked(bool(data.get("enabled", True)))
         self.intent_label_edit.setText(str(data.get("label", "")))
         self.intent_hint_edit.setText(str(data.get("hint", "")))
-        self._fill_intent_routes(image_only=_is_image_intent(
-            data, self.data.get("routes") or {}))
+        image_only = _is_image_intent(data, self.data.get("routes") or {})
+        self._fill_intent_routes(image_only=image_only)
+        self._fill_intent_routes(image_only=image_only,
+                                 combo=self.intent_template_combo)
         index = self.intent_route_combo.findData(
             str(data.get("primary_route") or "通用解析"))
         self.intent_route_combo.setCurrentIndex(max(0, index))
+        # 老配置没有 template_route：界面回填时同样回退到 primary_route
+        template_rid = str(data.get("template_route")
+                           or data.get("primary_route") or "通用解析")
+        index = self.intent_template_combo.findData(template_rid)
+        self.intent_template_combo.setCurrentIndex(max(0, index))
         self.intent_order_spin.setValue(int(data.get("order", 100)))
         self.intent_includes_edit.setText(format_includes(data.get("includes")))
         self.intent_format_combo.setCurrentText(str(data.get("default_format", "static")))
@@ -815,6 +837,7 @@ class SettingsDialog(QDialog):
         data["label"] = self.intent_label_edit.text().strip() or data["id"]
         data["hint"] = self.intent_hint_edit.text().strip()
         data["primary_route"] = self.intent_route_combo.currentData() or None
+        data["template_route"] = self.intent_template_combo.currentData() or None
         data["order"] = self.intent_order_spin.value()
         data["includes"] = parse_includes(self.intent_includes_edit.text())
         default_format = self.intent_format_combo.currentText()
@@ -833,14 +856,14 @@ class SettingsDialog(QDialog):
         if current is not None:
             current.setText(0, data["label"])
 
-    def _fill_intent_routes(self, *, image_only: bool | None = None) -> None:
-        """主路由下拉按三组填充：提示词模板 / 自定义模板 / 图片模板。
+    def _fill_intent_routes(self, *, image_only: bool | None = None,
+                            combo=None) -> None:
+        """类别/模板两个下拉共用同一套模板选项（图片方式只列图片模板）。
 
-        组标题只是分隔（data=None 且不可选）；图片方式只列图片组，文本方式
-        只列两组文本模板，构造时列全部三组。空组不显示标题，选中项仍返回
+        组标题只是分隔（data=None 且不可选）；空组不显示标题，选中项仍返回
         route id；没有同类模板时保留「通用解析」兜底项。
         """
-        combo = self.intent_route_combo
+        combo = combo if combo is not None else self.intent_route_combo
         current = combo.currentData()
         combo.blockSignals(True)
         combo.clear()
@@ -950,6 +973,7 @@ class SettingsDialog(QDialog):
             "hint": "",
             "modalities": ["text", "image", "mixed"],
             "applicable": None, "primary_route": route_id,
+            "template_route": route_id,
             "prompt_override": "请解释这段内容，严格按 JSON 输出，至少包含 title 与 answer。",
             "includes": [], "default_format": "static",
             "supported_formats": ["static"], "order": 200, "enabled": True,
@@ -1683,8 +1707,12 @@ class SettingsDialog(QDialog):
         if not ok:
             return
         route_id = text.strip()
-        if not re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", route_id or ""):
-            self.status_hint.setText("模板 ID 必须是英文标识符（字母/数字/下划线）。")
+        # 中文 ID 与现有 11 个路由一致（10 个是中文）；只挡真正危险的分隔符
+        # （includes 用 : , | 分隔，空格会让 JSON key 难用）。空 ID 也拒绝。
+        if (not route_id or any(ch in route_id for ch in (":", ",", "|", " "))
+                or any(ch.isspace() for ch in route_id)):
+            self.status_hint.setText(
+                "模板 ID 不能为空，且不能包含 : , | 或空格。")
             return
         # 起始模板可直接复用旧脚本的 9 套完整提示词，不必从空白重写
         packs = self._legacy.get("packs") or {}
@@ -1704,11 +1732,15 @@ class SettingsDialog(QDialog):
         if route_id in routes:
             self.legacy_hint.setText(f"模板 {route_id} 已存在。")
             return
-        routes[route_id] = {"id": route_id, "enabled": True,
-                            "label": base_label,
-                            "query_type": "free", "kind": "route",
-                            "prompt": base_prompt,
-                            "sections": [], "fields": []}
+        pack = {"id": route_id, "enabled": True,
+                "label": base_label,
+                "query_type": "free", "kind": "route",
+                "prompt": base_prompt,
+                "sections": [], "fields": []}
+        # 与「决策类别派生模板」对齐：空白模板也补通用 8 字段 + 读者问文案，
+        # 否则用户调了字段也不进请求（模板页字段与 compose_prompt 不一致）。
+        _fill_generic_fields(pack)
+        routes[route_id] = pack
         self._rebuild_route_combo(route_id)
         self._rebuild_switches()
         self.legacy_hint.setText(
@@ -1725,20 +1757,36 @@ class SettingsDialog(QDialog):
         if pack.get("vision"):
             self.legacy_hint.setText("图片识别模板不可删除")
             return
-        used = [i["id"] for i in self.data["intents"]
-                if i.get("primary_route") == route_id
-                or any(inc.get("route_id") == route_id
-                       for inc in i.get("includes") or [])]
-        if used:
-            self.legacy_hint.setText(
-                f"模板 {route_id} 被引用（{', '.join(used[:5])}…），"
-                "请先在「查询方式」里改这些条目的主路由。")
-            return
+        # 用户 2026-12-03 拍板：删自由模板时查询方式一律保留，不连带删除。
+        # 只清掉它对被删模板的引用：主路由→通用解析；template_route→清空回落主路由；
+        # includes 子项→移除对应项。来自决策模型的模板仍受上面的保护不可删。
+        fallback = "通用解析"
+        cleaned = 0
+        for intent in self.data.get("intents", []):
+            touched = False
+            if intent.get("primary_route") == route_id:
+                intent["primary_route"] = fallback
+                touched = True
+            if intent.get("template_route") == route_id:
+                # 清空即回落主路由；若主路由刚被降级也指向 fallback，一致。
+                intent["template_route"] = ""
+                touched = True
+            incs = intent.get("includes") or []
+            new_incs = [x for x in incs if x.get("route_id") != route_id]
+            if len(new_incs) != len(incs):
+                intent["includes"] = new_incs
+                touched = True
+            if touched:
+                cleaned += 1
         self.data.get("routes", {}).pop(route_id, None)
         self.data.get("route_prompts", {}).pop(route_id, None)
         self._rebuild_route_combo()
         self._rebuild_switches()
-        self.legacy_hint.setText(f"已删除模板 {route_id}，类别总开关已同步。")
+        if cleaned:
+            self.legacy_hint.setText(
+                f"已删除模板 {route_id}，{cleaned} 个查询方式已保留并清除对该模板的引用。")
+        else:
+            self.legacy_hint.setText(f"已删除模板 {route_id}，类别总开关已同步。")
 
     # -- 第三层：其他视角（通用解读角度，与模板无关） ----------------------
     def _build_other_views(self) -> QWidget:
@@ -2808,13 +2856,8 @@ class SettingsDialog(QDialog):
 
     # -- 知识库 ------------------------------------------------------------
     def _library_root(self) -> Path:
-        """与运行时一致：填了自定义目录就用它，否则 XDG 数据目录。"""
-        custom = str(self.data.get("desktop_library_dir") or "").strip()
-        if custom:
-            return Path(custom).expanduser()
-        base = os.environ.get("XDG_DATA_HOME") or str(
-            Path.home() / ".local" / "share")
-        return Path(base) / "clip-llm02" / "library"
+        """与运行时共用同一解析函数，避免设置页与实际落盘目录漂移。"""
+        return library_root(self.data)
 
     def _on_library_dir_changed(self, text: str) -> None:
         self.data["desktop_library_dir"] = text.strip()
@@ -3022,7 +3065,10 @@ class SettingsDialog(QDialog):
 
     # -- 类别总开关 --------------------------------------------------------
     def _rebuild_switches(self) -> None:
-        """开关数量恒等于 routes 数量；增删模板后调用即自动同步。"""
+        """类别开关数量恒等于决策模型类别数；增删模板后调用即自动同步。
+
+        自由模板不进类别体系，因此不在此列表出现（用户 2026-12-03 拍板）。
+        """
         while self.switch_grid.count():
             item = self.switch_grid.takeAt(0)
             widget = item.widget()
@@ -3031,8 +3077,11 @@ class SettingsDialog(QDialog):
                 widget.deleteLater()
         self.domain_checks.clear()
         routes = self.data.get("routes", {})
+        decision_ids = [rid for rid, pack in routes.items()
+                        if pack.get("source_from_decision_model") is True]
         columns = max(3, min(6, self.width() // 150))
-        for index, (rid, pack) in enumerate(routes.items()):
+        for index, rid in enumerate(decision_ids):
+            pack = routes[rid]
             label = str(pack.get("label") or rid)
             cb = QCheckBox(label)
             cb.setToolTip(f"提示词模板：{label}")
@@ -3201,9 +3250,7 @@ class SettingsDialog(QDialog):
             return False
         save_config(self.data)
         self._dark = self.dark_check.isChecked()
-        self.setStyleSheet(
-            build_qss(self._dark) + settings_qss(self._dark)
-            + build_settings_skin_qss(self._dark))
+        self.setStyleSheet(_dialog_stylesheet(self._dark))
         apply_settings_palette(self, self._dark)
         self._sync_nav()
         self.status_hint.setText("")

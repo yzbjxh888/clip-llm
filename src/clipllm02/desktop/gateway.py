@@ -19,6 +19,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..paths import cache_root
+
 _FENCE_RE = re.compile(r"^```(?:json|latex|tex|markdown)?\s*|\s*```$", re.I)
 
 
@@ -407,9 +409,7 @@ class ResultCache:
 
     def __init__(self, path: str | Path | None = None, *, max_entries: int = 500):
         if path is None:
-            root = Path(os.environ.get("XDG_CACHE_HOME",
-                                       str(Path.home() / ".cache")))
-            path = root / "clip-llm02" / "results.json"
+            path = cache_root() / "results.json"
         self.path = Path(path)
         self.max_entries = max_entries
         self._data: dict[str, str] = {}

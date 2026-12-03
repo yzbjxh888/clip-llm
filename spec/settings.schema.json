@@ -47,6 +47,13 @@
     "search_max_query_chars": {"type": "integer", "minimum": 1, "maximum": 2000},
     "daily_request_limit": {"type": "integer", "minimum": 0},
     "thresholds": {"type": "object", "additionalProperties": {"type": "integer"}},
+    "decision_model_instructions": {"type": "string"},
+    "decision_model_categories": {"type": "object", "additionalProperties": {"type": "string"}},
+    "decision_model_config": {"type": "object"},
+    "main_model_config": {"type": "object"},
+    "intents": {"type": "array", "items": {"type": "object"}},
+    "removed_intents": {"type": "array", "items": {"type": "string"}},
+    "other_views": {"type": "array", "items": {"type": "object"}},
     "routes": {"type": "object", "additionalProperties": {"type": "object"}}
   }
 }

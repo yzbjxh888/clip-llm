@@ -5,10 +5,8 @@ real values live in desktop_* sees three empty boxes. Tests drive the real
 offscreen SettingsDialog and read the real settings.json written by save_config
 under a temporary XDG_CONFIG_HOME. No network calls: local config only.
 """
-import copy
 import json
 import os
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -22,8 +20,6 @@ from clipllm02.desktop import gateway as gateway_mod  # noqa: E402
 from clipllm02.studio import config as config_mod  # noqa: E402
 from clipllm02.studio.settings_dialog import SettingsDialog  # noqa: E402
 
-BACKUP_CONFIG = ("/home/zhang/.config/clip-llm02.bak-20261127-102543"
-                 "/settings.json")
 LEGACY = {
     "main_model_api_url": "desktop_api_url",
     "main_model_key": "desktop_api_key",
@@ -82,13 +78,13 @@ class TestMainModelBackfill(_TempConfigHome):
 
 
 class TestModelConfigMigration(_TempConfigHome):
-    def test_load_config_migrates_backup_config_copy_idempotently(self):
-        self.assertTrue(Path(BACKUP_CONFIG).is_file(), "备份配置必须仍在")
-        original = json.loads(Path(BACKUP_CONFIG).read_text(encoding="utf-8"))
+    def test_load_config_migrates_legacy_shaped_config_idempotently(self):
+        """用出厂数据构造旧格式夹具（新字段空、旧字段有值），不再依赖本机备份。"""
+        original = load_defaults().as_dict()
         for new_key in LEGACY:
-            self.assertEqual(original["main_model_config"][new_key], "")
-        for old_key in LEGACY_VALUES:
-            self.assertTrue(original[old_key], "备份里的旧字段必须有真实用户值")
+            original["main_model_config"][new_key] = ""
+        for old_key, value in LEGACY_VALUES.items():
+            original[old_key] = value
         path = config_mod.config_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         config_mod.atomic_write(path, original)

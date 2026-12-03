@@ -14,12 +14,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from ..paths import data_root
 from .json_render import _label
 
 _FILENAME_BAD = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
@@ -33,8 +33,7 @@ def library_root(settings) -> Path:
     custom = str(settings.get("desktop_library_dir") or "").strip()
     if custom:
         return Path(custom).expanduser()
-    base = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-    return Path(base) / "clip-llm02" / "library"
+    return data_root() / "library"
 
 
 def safe_name(text: str, limit: int = 40) -> str:

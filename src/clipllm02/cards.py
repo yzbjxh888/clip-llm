@@ -78,7 +78,7 @@ def _rename_references(out: dict[str, Any], old: str, new: str) -> None:
     for intent in out.get("intents") or ():
         if not isinstance(intent, dict):
             continue
-        for field in ("primary_route", "followup_route"):
+        for field in ("primary_route", "template_route", "followup_route"):
             if intent.get(field) == old:
                 intent[field] = new
         for include in intent.get("includes") or ():
@@ -168,10 +168,13 @@ def delete_category(data: dict[str, Any], category_id: Any) -> dict[str, Any]:
 
 def _require_route(data: dict[str, Any], category_id: Any) -> tuple[str, dict]:
     cid = str(category_id or "").strip()
-    _require_category(data, cid)
+    # 字段操作只要求 route 存在。自建模板（如 my_route）是合法 route 但
+    # 不是 decision_model_categories 的键；旧代码在这里调 _require_category
+    # 会把自建模板的增/改/删/排序字段全部挡掉（报「类别不存在」）。
+    # 不存在的 ID 仍然拒绝，措辞保留「类别不存在」以兼容既有测试/调用方。
     pack = (data.get("routes") or {}).get(cid)
     if not isinstance(pack, dict):
-        _reject(f"路由不存在：{cid}")
+        _reject(f"类别不存在：{cid}")
     return cid, pack
 
 

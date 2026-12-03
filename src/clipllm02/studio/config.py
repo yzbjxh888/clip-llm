@@ -14,10 +14,12 @@ import json
 import os
 from pathlib import Path
 
+from ..paths import config_root
 from ..settings import (Settings, load_defaults, load_settings,
                         mark_decision_model_source_routes,
                         migrate_drop_domains,
                         migrate_legacy_route_ids, migrate_model_config,
+                        migrate_template_routes,
                         restore_derived_route_templates,
                         restore_factory_route_templates)
 
@@ -65,9 +67,7 @@ HOTKEY_LABELS = {
 
 
 def config_path() -> Path:
-    root = Path(os.environ.get("XDG_CONFIG_HOME",
-                               str(Path.home() / ".config")))
-    return root / "clip-llm02" / "settings.json"
+    return config_root() / "settings.json"
 
 
 def legacy_path() -> Path:
@@ -162,10 +162,13 @@ def load_config() -> Settings:
     templates_restored = restore_factory_route_templates(user)
     derived_templates_restored = restore_derived_route_templates(user)
     model_sources_marked = mark_decision_model_source_routes(user)
+    # 票据24：老配置补 template_route；必须排在 migrate_legacy_route_ids 之后，
+    # 才能拿到改名后的最终 primary_route。折进 changed 让升级随正常写盘持久化。
+    template_routes_migrated = migrate_template_routes(user)
     changed = (user.get("config_version") != CONFIG_VERSION
                or domains_migrated or ids_migrated or model_migrated
                or templates_restored or derived_templates_restored
-               or model_sources_marked)
+               or model_sources_marked or template_routes_migrated)
     # 版本已是最新但缺键的旧配置也必须补齐默认；此前 setdefault 被关在
     # `if changed` 里，导致去重时间回退到 settings_from_data 的旧默认值。
     for key in ("desktop_vision_prompt", "desktop_font_size",

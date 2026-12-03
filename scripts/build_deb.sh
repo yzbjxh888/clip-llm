@@ -42,7 +42,19 @@ find "$INSTALL/src" -type f -name '*.pyc' -delete 2>/dev/null || true
 
 # 优先用 uv（Ubuntu 上系统 python3 常缺 ensurepip，python3 -m venv 会失败）
 if command -v uv >/dev/null 2>&1; then
-    uv venv --seed --python /usr/bin/python3.14 "$INSTALL/.venv"
+    PYTHON_BIN=""
+    for candidate in python3.14 python3.13 python3.12 python3.11 python3.10 python3; do
+        if command -v "$candidate" >/dev/null 2>&1 && \
+           "$candidate" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)'; then
+            PYTHON_BIN=$(command -v "$candidate")
+            break
+        fi
+    done
+    if [ -z "$PYTHON_BIN" ]; then
+        echo "打包中止：未找到 python3.10+ 解释器" >&2
+        exit 1
+    fi
+    uv venv --seed --python "$PYTHON_BIN" "$INSTALL/.venv"
     uv pip install --python "$INSTALL/.venv/bin/python" \
         'PySide6-Essentials>=6.8' 'Pygments>=2.15'
 else

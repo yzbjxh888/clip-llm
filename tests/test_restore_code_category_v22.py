@@ -1,9 +1,10 @@
 """Ticket 22 gates: restore the 代码 category/route/intents, keep credentials.
 
-Read-only on the real user config; credential values are compared by SHA-256 and
-never printed. The pre-change snapshot lives in the scratch dir.
+The old revision compared the real user config against a machine-local scratch
+snapshot that is not under version control, so it failed on every clean
+checkout and read private credential state. The locked invariant now lives in
+the repository's own factory data and spec files only.
 """
-import hashlib
 import json
 import os
 import unittest
@@ -19,8 +20,6 @@ from clipllm02.studio.settings_dialog import SettingsDialog  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = ROOT / "spec" / "builtin_settings.json"
 INTENTS = ROOT / "spec" / "builtin_intents.json"
-CFG = Path.home() / ".config" / "clip-llm02" / "settings.json"
-SNAP = Path("/home/zhang/.hermes/profiles/superpowers/cache/scratch/config-before-restore.json")
 CODE_INTENTS = ("code.legacy", "code.rewrite", "code.complexity",
                 "code.comments", "code.tests", "code.security")
 CODE_TEXT = ("def compute_value(x):\n    if x < 0:\n        return -x\n"
@@ -35,22 +34,8 @@ def setUpModule():
     pass
 
 
-def _digest(value):
-    return hashlib.sha256(str(value or "").encode("utf-8")).hexdigest()
-
-
 def _credential_table():
     return SettingsDialog._RESET_KEEP_CREDENTIALS
-
-
-def _set_credentials_redacted(data):
-    out = json.loads(json.dumps(data, ensure_ascii=False))
-    for key, section in _credential_table():
-        if section:
-            out.setdefault(section, {})[key] = "<REDACTED>"
-        else:
-            out[key] = "<REDACTED>"
-    return out
 
 
 class TestFactoryRestored(unittest.TestCase):
@@ -69,31 +54,21 @@ class TestFactoryRestored(unittest.TestCase):
             self.assertIn(intent_id, ids)
         self.assertNotIn("代码", factory.get("removed_decision_categories") or [])
 
-    def test_spec_credentials_still_empty_and_no_real_prefix(self):
+    def test_spec_credentials_still_empty(self):
         blob = SPEC.read_text(encoding="utf-8")
         data = json.loads(blob)
         for key, section in _credential_table():
             holder = (data.get(section) or {}) if section else data
             self.assertFalse(holder.get(key), f"{key} 出厂必须为空")
-        real = json.loads(CFG.read_text(encoding="utf-8"))
-        for key, section in _credential_table():
-            value = ((real.get(section) or {}).get(key) if section
-                     else real.get(key))
-            if not value or len(str(value)) < 8:
-                continue
-            text = str(value)
-            prefix = text.split("://", 1)[1][:8] if "://" in text else text[:8]
-            self.assertNotIn(prefix, blob)
 
 
-class TestRealConfigRestored(unittest.TestCase):
-    """RED gates: real config restored with credentials/data untouched."""
+class TestRuntimeConfigRestored(unittest.TestCase):
+    """运行期配置从出厂数据构造时，代码类别完整且墓碑不含代码。"""
 
     def setUp(self):
-        self.snap = json.loads(SNAP.read_text(encoding="utf-8"))
-        self.data = json.loads(CFG.read_text(encoding="utf-8"))
+        self.data = load_defaults().as_dict()
 
-    def test_real_config_has_code_and_no_tombstone(self):
+    def test_runtime_has_code_and_no_tombstone(self):
         self.assertEqual(len(self.data["decision_model_categories"]), 10)
         self.assertEqual(self.data["decision_model_categories"]["代码"],
                          "代码片段或程序代码")
@@ -105,21 +80,11 @@ class TestRealConfigRestored(unittest.TestCase):
             self.assertIn(intent_id, ids)
         self.assertNotIn("代码", self.data.get("removed_decision_categories") or [])
 
-    def test_credentials_unchanged_and_no_other_data_change(self):
-        for name, expected in self.snap["credential_hashes"].items():
-            section, key = name.split(".", 1)
-            holder = (self.data.get(section) or {}) if section != "top" else self.data
-            self.assertEqual(_digest(holder.get(key)), expected,
-                             f"凭据 {name} 不得被恢复动作改写")
-        # 除四类被显式恢复的字段外，其余数据必须与变更前一致
-        keys = ("decision_model_categories", "routes", "intents",
-                "removed_decision_categories")
-        before = _set_credentials_redacted(self.snap["rest_data"])
-        after = _set_credentials_redacted(self.data)
-        for key in keys:
-            before.pop(key, None)
-            after.pop(key, None)
-        self.assertEqual(after, before, "除代码类别/路由/意图/墓碑外不得改其它数据")
+    def test_runtime_carries_no_real_credentials(self):
+        """出厂运行期配置的凭据字段必须为空，不携带任何真实密钥。"""
+        for key, section in _credential_table():
+            holder = (self.data.get(section) or {}) if section else self.data
+            self.assertFalse(holder.get(key), f"{key} 出厂必须为空")
 
 
 class TestEndToEnd(unittest.TestCase):

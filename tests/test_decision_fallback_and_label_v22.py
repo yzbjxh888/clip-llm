@@ -180,11 +180,8 @@ class TestDocsSyncedToFallback(unittest.TestCase):
         self.assertIn("已用本地分类", d8)
         self.assertNotIn("按设计不回退本地规则", readme)
         self.assertIn("已用本地分类", readme)
-        factory = Path("/home/zhang/.hermes/workspace/.factory")
-        for rel in ("01-spec/spec.md", "03-plan/plan.md", "03-plan/tasks.md",
-                    "00-decisions/ADR-007.md", "00-decisions/ADR-009.md"):
-            blob = (factory / rel).read_text(encoding="utf-8")
-            self.assertIn("v22 取代 FR-020", blob, rel)
+        # 流程工具的一次性 spec/plan/ADR 文档不随仓库分发；仓库内 docs/07 的
+        # ADR-16 已固化同一契约（前面已断言），不再依赖本机 .factory 目录。
 
 
 if __name__ == "__main__":

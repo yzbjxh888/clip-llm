@@ -34,7 +34,7 @@ from .settings import (Settings, load_defaults, load_settings, structure_signatu
                        SHORT_CLASSIFIER_SOURCE_DECISION)
 from .suggest import (build_menu, suggest, suggest_with_short_source)
 
-__version__ = "0.2.57"
+__version__ = "0.2.60"
 
 __all__ = [
     "AssetRef", "DomainCandidate", "FeatureSet", "InputEnvelope", "IntentOption",

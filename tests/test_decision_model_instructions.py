@@ -20,7 +20,7 @@ from clipllm02.desktop import gateway as gmod  # noqa: E402
 from clipllm02.studio.settings_dialog import SettingsDialog  # noqa: E402
 
 CUSTOM_INSTRUCTIONS = "只按「能否直接解释输入」判类：能则选最贴合的类别，否则选 general。"
-FACTORY_SCHEMA = (Path.home() / ".hermes/workspace/.factory/01-spec/schema.json")
+FACTORY_SCHEMA = Path(__file__).resolve().parents[1] / "spec" / "settings.schema.json"
 
 
 def setUpModule():

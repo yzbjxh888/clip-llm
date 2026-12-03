@@ -17,7 +17,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 
-from ..modality import IMAGE_MIMES, validate_image
+from ..modality import IMAGE_MIMES, MAX_IMAGE_BYTES, validate_image
 
 COMMANDS = {
     "image/png": (["wl-paste", "--type", "image/png"],
@@ -63,7 +63,7 @@ def _list_clipboard_image_types() -> set[str] | None:
     return {line.strip() for line in lines if line.strip()}
 
 
-def read_clipboard_image(max_bytes: int = 8 * 1024 * 1024) -> tuple[bytes, str] | None:
+def read_clipboard_image(max_bytes: int = MAX_IMAGE_BYTES) -> tuple[bytes, str] | None:
     available = _list_clipboard_image_types()
     for mime in IMAGE_MIMES:
         if available is not None and mime not in available:
@@ -87,7 +87,7 @@ def read_clipboard_image(max_bytes: int = 8 * 1024 * 1024) -> tuple[bytes, str] 
     return None
 
 
-def read_image_file(path: str, max_bytes: int = 8 * 1024 * 1024) -> tuple[bytes, str] | None:
+def read_image_file(path: str, max_bytes: int = MAX_IMAGE_BYTES) -> tuple[bytes, str] | None:
     from pathlib import Path
     file = Path(path)
     suffix = file.suffix.lower()
@@ -99,7 +99,7 @@ def read_image_file(path: str, max_bytes: int = 8 * 1024 * 1024) -> tuple[bytes,
     return (data, mime) if validate_image(data, mime, max_bytes) is None else None
 
 
-def capture_screenshot(max_bytes: int = 8 * 1024 * 1024) -> tuple[bytes, str] | None:
+def capture_screenshot(max_bytes: int = MAX_IMAGE_BYTES) -> tuple[bytes, str] | None:
     """区域截图：工具链 → xdg-desktop-portal → Qt 全屏，逐级尝试。
 
     - grim + slurp（Wayland 原生交互选区）

@@ -13,7 +13,6 @@ from clipllm02.desktop import gateway as gateway_mod
 from clipllm02.studio import vision as vision_mod
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKSPACE = Path("/home/zhang/.hermes/workspace/.factory")
 
 
 class TestT034GatewayUsesMainConfig(unittest.TestCase):
@@ -91,10 +90,11 @@ class TestT038NC001Evidence(unittest.TestCase):
 
 
 class TestT040PlanFinalAcceptance(unittest.TestCase):
-    def test_plan_has_complexity_tracking_and_final_result(self):
-        plan = (WORKSPACE / "03-plan/plan.md").read_text(encoding="utf-8")
-        self.assertIn("Complexity Tracking", plan)
-        self.assertIn("最终验收", plan)
+    def test_repo_docs_carry_final_acceptance_contract(self):
+        """流程工具的 plan.md 不随仓库分发；验收契约改由仓库内文档承载。"""
+        plan = (ROOT / "docs" / "06_MIGRATION_PLAN.md").read_text(encoding="utf-8")
+        self.assertIn("验收", plan)
+        self.assertIn("docs/04_SETTINGS_SPEC.md", plan)
 
 
 if __name__ == "__main__":

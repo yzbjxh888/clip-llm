@@ -908,6 +908,12 @@ def render_json_result(raw_text: str, *, font_size: int = 14,
                 "模型未返回内容</p>")
 
     data, fringes = _extract_json(cleaned)
+    # 自由文本里的 `{}`（如 `fn(x: i32) {}`）会被 _extract_json 误判成 JSON，
+    # 返回空 dict/list（非 None）。此时真正的内容全在 fringes 里，若走 JSON
+    # 分支就只剩 note[:300]，回答会被截在半句——按原文 markdown 渲染才对。
+    if isinstance(data, (dict, list)) and not data and fringes:
+        data = None
+        fringes = None   # 正文已由 _render_markdown(cleaned) 全文渲染，别再贴一遍
     if data is not None and fringes:
         if _merge_dash_fields(data, " ".join(x for x in fringes if x)):
             fringes = None      # 已经并进结构化结果，不再重复贴一遍原文

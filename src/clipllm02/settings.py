@@ -66,8 +66,8 @@ LEGACY_ROUTE_ID_MAP: dict[str, str] = {
 def migrate_legacy_route_ids(data: dict[str, Any]) -> bool:
     """把用户配置里的旧英文类别/路由 id 迁移为中文 id（幂等）。
 
-    覆盖 B 的键、routes / route_prompts 的键、intents 的 primary_route、
-    includes[].route_id 与 followup_route。新键已存在时保留新值，避免覆盖
+    覆盖 B 的键、routes / route_prompts 的键、intents 的 primary_route /
+    template_route、includes[].route_id 与 followup_route。新键已存在时保留新值，避免覆盖
     用户已迁移的文案。
     """
     changed = False
@@ -85,7 +85,7 @@ def migrate_legacy_route_ids(data: dict[str, Any]) -> bool:
     for intent in data.get("intents") or ():
         if not isinstance(intent, dict):
             continue
-        for field in ("primary_route", "followup_route"):
+        for field in ("primary_route", "template_route", "followup_route"):
             old_value = intent.get(field)
             if old_value in LEGACY_ROUTE_ID_MAP:
                 intent[field] = LEGACY_ROUTE_ID_MAP[old_value]
@@ -350,6 +350,8 @@ def load_settings(override: dict[str, Any] | str | Path | None = None,
     merged = migrate_intents(merged)
     merged = migrate_vision_routes(merged, base)
     merged = migrate_vision_prompts(merged, base)
+    # 迁移可能改过 primary_route（旧视觉路由等），兜底必须取最终值。
+    migrate_template_routes(merged)
     source, notice = normalize_short_classifier_source(merged)
     merged["short_classifier_source"] = source
     merged[SHORT_SOURCE_NOTICE_KEY] = notice
@@ -399,6 +401,25 @@ def migrate_intents(data: dict[str, Any]) -> dict[str, Any]:
             if not (isinstance(item, dict)
                     and item.get("id") in DEPRECATED_INTENT_IDS)]
     return data
+
+
+def migrate_template_routes(data: dict[str, Any]) -> bool:
+    """老配置没有 template_route 时补成 primary_route（幂等）。
+
+    12 个无 prompt_override 的意图靠 primary_route 提供 2000-4000 字模板；
+    缺字段会让拆分后的提示词来源落空。只补字段，绝不改 primary_route 本身，
+    菜单分组/拦截/缓存/墓碑继续按 primary_route 走。返回是否写盘所需变更。
+    """
+    changed = False
+    for item in data.get("intents") or ():
+        if not isinstance(item, dict):
+            continue
+        primary = item.get("primary_route")
+        if "template_route" not in item or (
+                not item.get("template_route") and primary):
+            item["template_route"] = primary
+            changed = True
+    return changed
 
 
 def migrate_drop_domains(data: dict[str, Any]) -> bool:
@@ -817,6 +838,7 @@ def _derived_query_method(route_id: str) -> dict[str, Any]:
         "hint": f"复用「{route_id}」模板",
         "modalities": ["text", "image", "mixed"],
         "applicable": None, "primary_route": route_id,
+        "template_route": route_id,
         "prompt_override": "", "includes": [],
         "default_format": "static", "supported_formats": ["static"],
         "order": 200, "enabled": True, "free_input_only": False,
@@ -1018,7 +1040,7 @@ def _rename_route_references(data: dict[str, Any], old_id: str, new_id: str) -> 
     for intent in data.get("intents") or ():
         if not isinstance(intent, dict):
             continue
-        for field in ("primary_route", "followup_route"):
+        for field in ("primary_route", "template_route", "followup_route"):
             if intent.get(field) == old_id:
                 intent[field] = new_id
         for inc in intent.get("includes") or ():
@@ -1175,6 +1197,10 @@ def _validate_intents(settings: Settings) -> list[ValidationError]:
         if primary and primary not in settings.routes:
             errors.append(ValidationError(intent.id,
                                           f"主路由 {primary} 不存在", "intents"))
+        template = intent.template_route
+        if template and template not in settings.routes:
+            errors.append(ValidationError(f"{intent.id}.template_route",
+                                          f"提示词模板 {template} 不存在", "intents"))
         for inc in intent.includes:
             rid = inc.get("route_id")
             pack = settings.routes.get(rid)

@@ -220,6 +220,9 @@ class IntentOption:
     modalities: tuple[str, ...] = ("text",)
     applicable: dict[str, Any] | None = None
     primary_route: str | None = None
+    # 提示词模板来源：老配置缺省时回退到 primary_route（零回归）；用户主动
+    # 在设置里改这个下拉时才与类别归属分离。只影响提示词，不影响菜单分组。
+    template_route: str | None = None
     prompt_override: str = ""
     # 图片方式识别完之后怎么继续："" 直接显示识别结果；"auto" 按文本类别
     # 自动选模板；其他值是文本模板 id（例如 "LaTeX 公式"）
@@ -244,6 +247,8 @@ class IntentOption:
             modalities=tuple(data.get("modalities") or ("text",)),
             applicable=data.get("applicable"),
             primary_route=data.get("primary_route"),
+            template_route=(data.get("template_route")
+                            or data.get("primary_route")),
             prompt_override=str(data.get("prompt_override") or ""),
             followup_route=str(data.get("followup_route") or ""),
             includes=tuple(data.get("includes") or ()),
@@ -292,6 +297,7 @@ class IntentOption:
             "default_format": self.default_format,
             "supported_formats": list(self.supported_formats),
             "primary_route": self.primary_route,
+            "template_route": self.template_route,
             "prompt_override": self.prompt_override,
             "followup_route": self.followup_route,
         }

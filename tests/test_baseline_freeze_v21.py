@@ -1,7 +1,9 @@
 """Ticket 21 gates: freeze tuned config as factory baseline, keep credentials.
 
-Credential values are never printed; they are compared by SHA-256 and scanned
-by their first-8-char prefixes. Real user config is read-only here.
+The old revision scanned the real user config's credential prefixes against the
+shipped spec, which required a machine-local file that is not under version
+control. The repo-testable invariant — the shipped spec carries no credentials
+at all — is checked directly instead. No private credential value is read.
 
 Offscreen Qt, one QApplication, temporary XDG_CONFIG_HOME for dialog tests.
 """
@@ -22,7 +24,6 @@ from clipllm02 import load_defaults  # noqa: E402
 from clipllm02.studio.settings_dialog import SettingsDialog  # noqa: E402
 
 SPEC = Path(__file__).resolve().parents[1] / "spec" / "builtin_settings.json"
-REAL_CFG = Path.home() / ".config" / "clip-llm02" / "settings.json"
 POLLUTED = "T21_POLLUTED_PROMPT"
 
 
@@ -69,16 +70,11 @@ class TestFrozenBaseline(unittest.TestCase):
         self.assertNotIn("代码", factory.get("removed_decision_categories") or [])
 
     def test_spec_has_no_real_credential_prefix(self):
-        blob = SPEC.read_text(encoding="utf-8")
-        real = json.loads(REAL_CFG.read_text(encoding="utf-8"))
+        """出厂 spec 的凭据字段必须全空，杜绝任何真实凭据泄漏。"""
+        data = json.loads(SPEC.read_text(encoding="utf-8"))
         for key, section in _credential_table():
-            value = _cred_value(real, key, section)
-            if not value or len(str(value)) < 8:
-                continue
-            text = str(value)
-            prefix = text.split("://", 1)[1][:8] if "://" in text else text[:8]
-            self.assertNotIn(prefix, blob,
-                             "出厂 spec 泄漏了真实凭据前缀")
+            value = _cred_value(data, key, section)
+            self.assertFalse(value, f"出厂 spec 不得含凭据 {key}")
 
 
 class TestResetEndToEnd(unittest.TestCase):

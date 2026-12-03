@@ -44,19 +44,27 @@ GENERAL_NOTE_V14 = (
 )
 
 # Captured pre-flight (before any edit). Frozen by handoff §4 / CHANGE §四.6.
+# 票据24 同步：settings/prompts 期望值刷新；models/settings_dialog 原来未纳管，
+# 本次按 handoff §4 一并纳入。0.2.59 的 json_render/pyproject/__init__ 期望值
+# 原样保留（叠加在未提交修复之上，不覆盖）。断言逻辑不动。
+# 技术债清理同步：app.py / settings_dialog.py 期望值按本轮改动刷新。
 FROZEN_HASHES = {
+    "src/clipllm02/models.py":
+        "f0a839594a5334e9a418666466e318d48ae4a3ede870ee41114c2cb5dba42211",
     "src/clipllm02/settings.py":
-        "18e64755aeffa38f6b2a38420193e1ef9e8ca515134bf5d30cb0589a392168eb",
+        "86efc3d5a96c88bed5bf429b04d329cdf5990932bbccce68e0fb5abed6e45b4d",
     "src/clipllm02/prompts.py":
-        "c73e7a344306b821f253418d070234c2bbd1a7a2cd667ba6bde08977149eaff9",
+        "f1acfa7503c56464df2897c54f260f5b8fe23569ea0a99a68dc395d767c598cb",
+    "src/clipllm02/studio/settings_dialog.py":
+        "a439b877bde8d8bf4075cca99463268cda34db26ad45fd37e12aa400ae2e28f2",
     "src/clipllm02/studio/json_render.py":
-        "2c400357089701aab0b76742f4cb2c48a0e54a63ae68114feb981d619b50ef72",
+        "3ba3790af1ae6f06b91780e44739acfec6179a984b8c60cf995c435a4cdce59e",
     "src/clipllm02/studio/app.py":
-        "d0fbd6d24a79b302d4db5192c043d8b059fd7b522c4a6481f2ef703f5b7c5221",
+        "ab1bbf063e01ead9ace115873098b2f22fc5d908e53499c7a5618e4b3c75ff70",
     "pyproject.toml":
-        "2d948f05558f9119c0e2fcc241655cbb6a555d4d6a7f93c4fd54e6e1b9ded973",
+        "bd7f55d3adfc6c123f31e8820c7ecc259b579da16c85b5e16bde3e45385cc196",
     "src/clipllm02/__init__.py":
-        "220e1e2e30fa869c159b1d5531b39c1ef276fff2af14182cf77b1024a030d35c",
+        "5d34bdd9838a0efbe512ebe4498e28a8f79ccbe811065399e120966d7131e9b4",
 }
 
 

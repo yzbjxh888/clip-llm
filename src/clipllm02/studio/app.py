@@ -15,17 +15,17 @@ import traceback
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from PySide6.QtCore import (QObject, QSignalBlocker, Qt, QThread, QTimer, QUrl,
+from PySide6.QtCore import (QObject, QSignalBlocker, Qt, QTimer, QUrl,
                             Signal)
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication, QMenu, QSystemTrayIcon,
 )
 
-from ..desktop.clipboard_worker import ClipboardWorker  # noqa: F401 (serve 兼容)
 from .clipboard_monitor import ClipboardMonitor
 from ..desktop.gateway import Gateway, GatewayConfig, GatewayResult, ResultCache
-from ..modality import AssetStore
+from ..modality import MAX_IMAGE_BYTES, AssetStore
+from ..paths import cache_root
 from ..models import (
     FlowDecision, InputEnvelope, Preferences, UserSelection,
     new_id, sha256_text,
@@ -109,7 +109,7 @@ class StudioApp(QObject):
         # 图片是一等模态：原图落 AssetStore，数据对象只带 asset_id/摘要；
         # 最近几张图在内存里留一份，用户点菜单时不必回读磁盘。
         self.assets = AssetStore(
-            max_bytes=int(settings.image.get("max_bytes", 8 * 1024 * 1024)))
+            max_bytes=int(settings.image.get("max_bytes", MAX_IMAGE_BYTES)))
         self._vision_assets: dict[str, tuple[bytes, str]] = {}
         # 刚提交过的正文：查询框里如果还是它，说明是残留，不能当成新截图的
         # 「附加要求」——否则视觉模型会照着上一段正文答，而不是看图。
@@ -150,8 +150,7 @@ class StudioApp(QObject):
                              bool(settings.get("desktop_dark_theme", False)))
 
         # 全局快捷键（gsettings）通过 IPC 文件把请求送进常驻进程
-        self.ipc_dir = Path(os.environ.get("XDG_CACHE_HOME",
-                                          str(Path.home() / ".cache"))) / "clip-llm02" / "ipc"
+        self.ipc_dir = cache_root() / "ipc"
         self.ipc_timer = QTimer(self)
         self.ipc_timer.setInterval(500)
         self.ipc_timer.timeout.connect(self._check_ipc)
@@ -501,6 +500,7 @@ class StudioApp(QObject):
                 self._auto_submit(tab, force_route=force_route)
         except Exception:
             self.state.errors.append(traceback.format_exc(limit=3))
+            self._diag("error", where="process_text")
 
     def _pinned_intent(self, route_id: str) -> str | None:
         """图片方式指定的下游文本模板 → 该模板下第一条可用查询方式。"""
@@ -548,6 +548,7 @@ class StudioApp(QObject):
             })
         except Exception:
             self.state.errors.append(traceback.format_exc(limit=3))
+            self._diag("error", where="_auto_submit")
 
     def on_category(self, tab, category_id: str) -> None:
         """用户从初判层切换到其他提示词模板类别：只重建菜单，不发请求。"""
@@ -576,6 +577,7 @@ class StudioApp(QObject):
             pack = (self.settings.routes or {}).get(route_id) or {}
             return section_label_map(pack.get("sections"))
         except Exception:
+            self._diag("error", where="section_labels")
             return {}
 
     def on_intent(self, tab, data: dict) -> None:
@@ -731,6 +733,7 @@ class StudioApp(QObject):
                                         image=attach_image,
                                         cancel=cancel)
                 except Exception:
+                    self._diag("error", where="model_call")
                     result = GatewayResult(html="", ok=False, error="模型调用异常")
                 finally:
                     self._cancels.discard(cancel)
@@ -807,6 +810,7 @@ class StudioApp(QObject):
             tab.chat_system = getattr(tab, "_pending_system", "") or ""
         except Exception:
             self.state.errors.append(traceback.format_exc(limit=3))
+            self._diag("error", where="_record_chat")
 
     def on_followup(self, tab, text: str) -> None:
         """在同一标签内继续追问：保留类别设定与问答历史，放开输出格式。
@@ -945,7 +949,7 @@ class StudioApp(QObject):
                              "到「设置 → 模型」勾选「启用图片识别」后再试。")
                 return
             max_bytes = int(self.settings.get("image", {}).get(
-                "max_bytes", 8 * 1024 * 1024))
+                "max_bytes", MAX_IMAGE_BYTES))
             if source == "clipboard":
                 found = self.clip_monitor.take_image()
                 origin = "剪贴板图片"
@@ -1001,6 +1005,7 @@ class StudioApp(QObject):
             self._present_envelope(env)
         except Exception:
             self.state.errors.append(traceback.format_exc(limit=3))
+            self._diag("error", where="on_vision")
 
     def _remember_asset(self, asset, data: bytes, mime: str) -> None:
         self._vision_assets[asset.asset_id] = (data, mime)
@@ -1219,7 +1224,7 @@ class StudioApp(QObject):
         try:
             self.settings = settings_from_data(data)
             self.assets.max_bytes = int(self.settings.image.get(
-                "max_bytes", 8 * 1024 * 1024))
+                "max_bytes", MAX_IMAGE_BYTES))
             self.gateway = Gateway(GatewayConfig.from_settings(self.settings))
             self.window.set_settings(self.settings)
             self.window.fill_search_menu(

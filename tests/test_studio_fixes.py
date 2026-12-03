@@ -293,11 +293,14 @@ class Issue5MoreIntents(unittest.TestCase):
         dialog = SettingsDialog(load_defaults())
         tops = {dialog.prompt_tree.topLevelItem(i).data(0, Qt.UserRole)[1]
                 for i in range(dialog.prompt_tree.topLevelItemCount())}
-        # 第二层按提示词模板分组，顶层数量与模板数量一致
+        # 第二层按提示词模板分组，顶层只显示决策模型类别（自由模板不进类别体系）
         self.assertIn("化学物质", tops)
         self.assertIn("英语单词", tops)
-        self.assertIn("图片识别", tops)
-        self.assertEqual(len(tops), len(dialog.data["routes"]))
+        self.assertNotIn("图片识别", tops)  # 图片模板不是类别
+        decision_count = sum(1 for p in dialog.data["routes"].values()
+                             if p.get("source_from_decision_model") is True)
+        self.assertEqual(len(tops), decision_count)
+        # 每个决策类别下的查询方式 + 归入通用解析的自由模板查询方式 = 总数
         total = sum(dialog.prompt_tree.topLevelItem(i).childCount()
                     for i in range(dialog.prompt_tree.topLevelItemCount()))
         self.assertEqual(total, dialog.intent_total)
@@ -573,14 +576,26 @@ class Issue9SettingsEditing(unittest.TestCase):
         dialog.route_combo.addItem("zz_test_route", "zz_test_route")
         dialog.route_combo.setCurrentIndex(dialog.route_combo.count() - 1)
         self.assertEqual(dialog.route_combo.currentData(), "zz_test_route")
-        # 被意图引用的模板不允许删除
+        # 被意图引用的模板：模板可删，但查询方式保留、引用降级（用户 2026-12-03 最终拍板）
         dialog.data["intents"][0]["primary_route"] = "zz_test_route"
+        dialog.data["intents"][0]["template_route"] = "zz_test_route"
+        referenced_iid = dialog.data["intents"][0]["id"]
         dialog._delete_route()
-        self.assertIn("zz_test_route", dialog.data["routes"])
-        # 无引用时可删除
-        dialog.data["intents"][0]["primary_route"] = "通用解析"
+        self.assertNotIn("zz_test_route", dialog.data["routes"],
+                         "自由模板可删")
+        kept = next(i for i in dialog.data["intents"] if i["id"] == referenced_iid)
+        self.assertEqual(kept["primary_route"], "通用解析",
+                         "主路由指向被删模板应降级到通用解析")
+        self.assertNotEqual(kept.get("template_route"), "zz_test_route",
+                            "所用模板引用应被清除")
+        # 无引用时可删除（另建一个模板验证）
+        dialog.data["routes"]["zz_test_route2"] = {
+            "id": "zz_test_route2", "enabled": True, "query_type": "free",
+            "kind": "route", "prompt": "", "sections": [], "fields": []}
+        dialog.route_combo.addItem("zz_test_route2", "zz_test_route2")
+        dialog.route_combo.setCurrentIndex(dialog.route_combo.count() - 1)
         dialog._delete_route()
-        self.assertNotIn("zz_test_route", dialog.data["routes"])
+        self.assertNotIn("zz_test_route2", dialog.data["routes"])
         dialog.close()
 
 

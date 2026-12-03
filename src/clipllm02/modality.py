@@ -16,6 +16,7 @@ from .models import AssetRef, InputEnvelope
 
 IMAGE_MIMES = ("image/png", "image/jpeg", "image/webp")
 _EXT = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+MAX_IMAGE_BYTES = 8 * 1024 * 1024  # 图片大小上限（8 MiB），各处默认值统一引用
 
 
 def input_kind_for(envelope: InputEnvelope) -> str:
@@ -48,7 +49,7 @@ def validate_image(data: bytes, mime: str, max_bytes: int) -> str | None:
 class AssetStore:
     """把原图落到 XDG 缓存目录；数据对象只保留路径与摘要。"""
 
-    def __init__(self, base_dir: str | Path | None = None, *, max_bytes: int = 8 * 1024 * 1024):
+    def __init__(self, base_dir: str | Path | None = None, *, max_bytes: int = MAX_IMAGE_BYTES):
         if base_dir is None:
             root = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
             base_dir = root / "clip-llm" / "assets"
@@ -78,7 +79,7 @@ class AssetStore:
 class MemoryAssetStore(AssetStore):
     """测试/CLI 用：不落盘，仍产出完整 AssetRef。"""
 
-    def __init__(self, *, max_bytes: int = 8 * 1024 * 1024):
+    def __init__(self, *, max_bytes: int = MAX_IMAGE_BYTES):
         super().__init__(base_dir="<memory>", max_bytes=max_bytes)
         self.saved: dict[str, bytes] = {}
 
@@ -113,7 +114,7 @@ class ModalityArbiter:
                  clock=time.time):
         self.settings = settings
         self.store = store or MemoryAssetStore(
-            max_bytes=int(settings.image.get("max_bytes", 8 * 1024 * 1024)))
+            max_bytes=int(settings.image.get("max_bytes", MAX_IMAGE_BYTES)))
         self.clock = clock
         self._pending = _Pending()
 

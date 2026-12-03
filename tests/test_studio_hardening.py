@@ -1409,7 +1409,9 @@ class TestCategoryClassification(unittest.TestCase):
     def test_categories_are_dynamic_from_routes(self):
         settings = load_defaults()
         settings.routes.pop("中文段落", None)
-        settings.routes["my_custom"] = {"enabled": True, "label": "我的类别"}
+        # 新建类别必须带决策模型标记才进类别体系（自由模板不进）
+        settings.routes["my_custom"] = {"enabled": True, "label": "我的类别",
+                                        "source_from_decision_model": True}
         c = classify_text("为什么天空是蓝色的？", settings)
         ids = [item.id for item in c.candidates]
         self.assertIn("my_custom", ids)
@@ -1520,10 +1522,12 @@ class TestDrawerAndTemplates(unittest.TestCase):
         from clipllm02.studio.settings_dialog import SettingsDialog
         dialog = SettingsDialog(self.settings)
         try:
-            self.assertEqual(set(dialog.domain_checks),
-                             set(dialog.data["routes"]))
+            decision_ids = {rid for rid, p in dialog.data["routes"].items()
+                            if p.get("source_from_decision_model") is True}
+            self.assertEqual(set(dialog.domain_checks), decision_ids)
             dialog.data["routes"]["zz_new"] = {
-                "id": "zz_new", "enabled": True, "label": "新类别", "prompt": ""}
+                "id": "zz_new", "enabled": True, "label": "新类别", "prompt": "",
+                "source_from_decision_model": True}
             dialog._rebuild_switches()
             self.assertIn("zz_new", dialog.domain_checks)
             cb = dialog.domain_checks["zz_new"]
@@ -1547,7 +1551,8 @@ class TestDrawerAndTemplates(unittest.TestCase):
             route = dialog.data["routes"]["my_route"]
             self.assertGreater(len(route["prompt"]), 1000)
             self.assertIn("英语单词", route["label"])
-            self.assertIn("my_route", dialog.domain_checks)
+            # 自建模板是自由模板，不进类别开关（仍可在提示词模板页编辑）
+            self.assertNotIn("my_route", dialog.domain_checks)
         finally:
             dialog.close()
 
@@ -1596,7 +1601,9 @@ class TestThreeLayers(unittest.TestCase):
         from clipllm02.studio.settings_dialog import SettingsDialog
         dialog = SettingsDialog(self.settings)
         try:
-            count = len(dialog.data["routes"])
+            # 查询方式树 / 类别开关只显示决策模型类别（自由模板不进类别体系）
+            count = sum(1 for p in self.settings.data["routes"].values()
+                        if p.get("source_from_decision_model") is True)
             self.assertEqual(dialog.prompt_tree.topLevelItemCount(), count)
             self.assertEqual(len(dialog.domain_checks), count)
             # 其他视角与模板无关：数量 = 通用视角条目数

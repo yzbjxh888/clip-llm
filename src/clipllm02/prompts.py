@@ -233,17 +233,33 @@ def compose_prompt(intent: IntentOption, settings, *, content: str = "") -> Comp
                                mode="instruction", settings=settings,
                                content=content)
 
-    primary = settings.routes.get(intent.primary_route)
+    # 其他视角（view.*）：自带独立提示词，只要 title+answer。
+    # 不套用通用模板的字段写作要求 / query_type 契约，否则模型按通用模板的
+    # 7 字段输出，视角等于失效（用户 2026-12-03 拍板）。
+    if str(intent.id).startswith("view."):
+        own_prompt = str(intent.prompt_override or "").strip() \
+            or "请解释这段内容，严格按 JSON 输出，至少包含 title 与 answer。"
+        return ComposedPrompt(
+            prompt=own_prompt,
+            composition_hash=composition_hash(intent.includes),
+            query_type="view",
+            fields=("title", "answer"),
+        )
+
+    # 模板来源可与类别归属不同：老配置没有 template_route 时回退到 primary_route，
+    # 因此这里的兜底与改造前逐字等价；route_prompts / 字段 / 契约都按模板来源取。
+    template_route_id = intent.template_route or intent.primary_route
+    primary = settings.routes.get(template_route_id)
     if not primary:
-        raise ValueError(f"主路由不存在：{intent.primary_route}")
+        raise ValueError(f"主路由不存在：{template_route_id}")
     if not primary.get("enabled", True):
-        raise ValueError(f"主路由已禁用：{intent.primary_route}")
+        raise ValueError(f"主路由已禁用：{template_route_id}")
 
     warnings: list[str] = []
     # 意图自带专属提示词 > 用户编辑的模板文案 > 路由出厂提示词。
     # 编辑只写入 route_prompts（下游），绝不回写 routes / B（单向约束）。
     edited_prompt = str(
-        (getattr(settings, "route_prompts", {}) or {}).get(intent.primary_route)
+        (getattr(settings, "route_prompts", {}) or {}).get(template_route_id)
         or "")
     main_prompt = (intent.prompt_override.strip()
                    or edited_prompt
@@ -252,18 +268,21 @@ def compose_prompt(intent: IntentOption, settings, *, content: str = "") -> Comp
     extra_fields: list[str] = []
 
     # 模板页每个字段的「写什么」引导语必须随请求发送，否则用户在设置里改了
-    # sections 也不会生效。出厂详细 prompt 已自带这些文案时不重复附加。
+    # sections 也不会生效。出厂详细 prompt 已自带这些文案时，下面的
+    # `text not in main_prompt` 去重会跳过，不会重复附加。
+    # 注意：不能因为意图有 prompt_override 就整段跳过——手动新建的查询方式
+    # 自带一句简短 override（只要求 title+answer），若跳过则用户在模板页调的
+    # 字段全部不发，出现「字段调了不生效」。
     sections_guidance = ""
-    if not intent.prompt_override.strip():
-        guidance_lines: list[str] = []
-        section_map = primary.get("sections") or {}
-        for field in (primary.get("fields") or []):
-            text = _writing_requirement(section_map.get(field))
-            if text and text not in main_prompt:
-                guidance_lines.append(f"{field}：{text}")
-        if guidance_lines:
-            sections_guidance = ("【字段写作要求（按此顺序）】\n"
-                                 + "\n".join(guidance_lines))
+    guidance_lines: list[str] = []
+    section_map = primary.get("sections") or {}
+    for field in (primary.get("fields") or []):
+        text = _writing_requirement(section_map.get(field))
+        if text and text not in main_prompt:
+            guidance_lines.append(f"{field}：{text}")
+    if guidance_lines:
+        sections_guidance = ("【字段写作要求（按此顺序）】\n"
+                             + "\n".join(guidance_lines))
 
     for inc in intent.includes:
         rid = str(inc.get("route_id"))
@@ -288,7 +307,7 @@ def compose_prompt(intent: IntentOption, settings, *, content: str = "") -> Comp
         fields_text = ("、".join((primary.get("fields") or []) + extra_fields)
                        or "title、answer")
     contract = CONTRACT_TEMPLATE.format(
-        query_type=primary.get("query_type", intent.primary_route),
+        query_type=primary.get("query_type", template_route_id),
         fields=fields_text,
     )
     escape_rules = str(settings.get("json_escape_rules", ""))
@@ -311,7 +330,7 @@ def compose_prompt(intent: IntentOption, settings, *, content: str = "") -> Comp
     return ComposedPrompt(
         prompt=prompt,
         composition_hash=composition_hash(intent.includes),
-        query_type=str(primary.get("query_type", intent.primary_route)),
+        query_type=str(primary.get("query_type", template_route_id)),
         fields=tuple((primary.get("fields") or []) + extra_fields),
         warnings=tuple(warnings),
     )
